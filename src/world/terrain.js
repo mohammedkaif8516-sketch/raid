@@ -105,6 +105,10 @@ export function getTerrainHeight(x, z) {
 
 export function getSupportHeight(x, z, currentY = 0) {
   let support = getTerrainHeight(x, z);
+  // Raider Cove Raft deck support (-82, 76) so players & dragons can land and fight on it
+  if (Math.abs(x + 82) <= 5.2 && Math.abs(z - 76) <= 4.6) {
+    support = Math.max(support, WORLD.waterLevel + 0.56);
+  }
   for (const plat of FLOATING_PLATFORMS) {
     const d = Math.hypot(x - plat.x, z - plat.z);
     if (d <= plat.radius && currentY >= plat.y - 2.2) {
@@ -246,7 +250,8 @@ export function createTerrain(preset) {
   group.add(terrainMesh);
   disposables.push(geo, terrainMat);
 
-  // Stylized water
+  // GPU-animated stylized water (zero per-frame CPU vertex buffer uploads on mobile)
+  const waterUniforms = { uTime: { value: 0 } };
   const waterGeo = new THREE.PlaneGeometry(size * 2.6, size * 2.6, preset.waterSegments, preset.waterSegments);
   waterGeo.rotateX(-Math.PI / 2);
   const waterMat = new THREE.MeshStandardMaterial({
@@ -259,6 +264,18 @@ export function createTerrain(preset) {
     opacity: 0.86,
     flatShading: true
   });
+  waterMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = waterUniforms.uTime;
+    shader.vertexShader =
+      'uniform float uTime;\n' +
+      shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        `
+        #include <begin_vertex>
+        transformed.y += sin(transformed.x * 0.12 + uTime * 1.3) * 0.08 + cos(transformed.z * 0.11 + uTime * 1.0) * 0.07;
+        `
+      );
+  };
   const waterMesh = new THREE.Mesh(waterGeo, waterMat);
   waterMesh.position.y = WORLD.waterLevel;
   waterMesh.receiveShadow = true;
@@ -347,13 +364,7 @@ export function createTerrain(preset) {
   disposables.push(sparkleGeo, sparkleMat);
 
   function update(elapsed) {
-    const wPos = waterGeo.attributes.position;
-    for (let i = 0; i < wPos.count; i++) {
-      const wx = wPos.getX(i);
-      const wz = wPos.getZ(i);
-      wPos.setY(i, Math.sin(wx * 0.12 + elapsed * 1.3) * 0.08 + Math.cos(wz * 0.11 + elapsed * 1.0) * 0.07);
-    }
-    wPos.needsUpdate = true;
+    waterUniforms.uTime.value = elapsed;
 
     pondFoam.scale.setScalar(1 + Math.sin(elapsed * 1.8) * 0.025);
     foamMat.opacity = 0.34 + Math.sin(elapsed * 1.8) * 0.09;

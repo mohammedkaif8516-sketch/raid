@@ -51,6 +51,10 @@ const dragonEntities = new Map();
 let allColliders = [];
 let currentContextAction = null;
 let currentBiomeId = 'home_village';
+let currentFps = 60;
+let fpsFrames = 0;
+let fpsAccum = 0;
+let lowFpsStreak = 0;
 
 function getSelectedDragonEntity() {
   const rec = store.getActiveDragon();
@@ -67,6 +71,7 @@ function getWorldMeta() {
     playerZ: player ? player.pos.z : 0,
     playerYaw: player ? player.yaw : 0,
     abilityCd: activeEnt ? activeEnt.abilityCooldown : 0,
+    fps: currentFps,
     raiderPositions: hostiles.map((h) => ({ x: h.pos.x, z: h.pos.z }))
   };
 }
@@ -149,7 +154,10 @@ function applyGraphicsAndBuildWorld(presetId) {
     scene.remove(landmarksWorld.group);
     landmarksWorld.dispose();
   }
-  if (village) scene.remove(village.group);
+  if (village) {
+    scene.remove(village.group);
+    village.dispose?.();
+  }
   if (player) scene.remove(player.group);
   for (const e of eggEntities.values()) scene.remove(e.group);
   eggEntities.clear();
@@ -270,12 +278,24 @@ function handleDragonAction(action) {
   if (!dragon || !dragonEnt) return;
 
   if (action === 'eat') {
+    let usedApple = false;
     if (!store.consumeItem('sunberry', 1)) {
-      hud.showToast('Pick some Sunberries from meadow bushes first!');
-      return;
+      if (store.consumeItem('honey_apple', 1)) {
+        usedApple = true;
+      } else {
+        hud.showToast('Pick some Sunberries from meadow bushes first!');
+        return;
+      }
     }
     const promoted = dragonEnt.triggerAction('eat', audio);
-    hud.showToast(promoted ? `${dragon.name} grew into a ${promoted.name}!` : `${dragon.name} happily munched a Sunberry!`);
+    if (usedApple) {
+      dragon.hunger = Math.min(100, dragon.hunger + 18);
+      dragon.hp = Math.min(dragon.maxHp || 100, (dragon.hp || 100) + 22);
+      dragon.mood = Math.min(100, dragon.mood + 12);
+      dragon.xp += 12;
+    }
+    const treat = usedApple ? 'a crisp Honey Apple' : 'a Sunberry';
+    hud.showToast(promoted ? `${dragon.name} grew into a ${promoted.name}!` : `${dragon.name} happily munched ${treat}!`);
   } else if (action === 'pet') {
     const promoted = dragonEnt.triggerAction('pet', audio);
     hud.showToast(promoted ? `${dragon.name} grew into a ${promoted.name}!` : `${dragon.name} purrs warmly!`);
@@ -815,6 +835,27 @@ const hud = new HudManager(uiRoot, {
     audio.unlock();
     handleFastTravel(lmId);
   },
+  onRenameDragon: (dragonId, newName) => {
+    const d = store.getDragonById(dragonId);
+    if (!d) return;
+    d.name = newName.slice(0, 16);
+    store.save();
+    audio.playUiClick();
+    hud.showToast(`Renamed dragon to ${d.name}!`);
+    renderAllHud();
+  },
+  onToggleFullscreen: () => {
+    audio.unlock();
+    if (!document.fullscreenElement) {
+      document.documentElement.requestFullscreen?.().catch(() => {});
+    } else {
+      document.exitFullscreen?.().catch(() => {});
+    }
+  },
+  onUnstuckToVillage: () => {
+    audio.unlock();
+    handleFastTravel('home_village');
+  },
   onRequestRender: () => renderAllHud()
 });
 
@@ -835,6 +876,10 @@ window.addEventListener('keydown', (e) => {
     audio.playUiClick();
     hud.toggleDefense(!hud.defenseOpen);
   }
+  if (e.code === 'Escape' && hud.isAnyModalOpen()) {
+    audio.playUiClick();
+    hud.closeAllModals();
+  }
 });
 
 applyGraphicsAndBuildWorld(state.settings.graphics);
@@ -846,6 +891,31 @@ window.addEventListener('resize', () => {
   camera.updateProjectionMatrix();
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, preset.pixelRatioCap));
   renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    audio.suspend();
+    const s = store.get();
+    if (player) {
+      s.player.pos = { x: Number(player.pos.x.toFixed(2)), z: Number(player.pos.z.toFixed(2)) };
+      s.player.yaw = Number(player.yaw.toFixed(2));
+    }
+    store.save();
+  } else {
+    lastTime = performance.now();
+    audio.resume();
+  }
+});
+
+canvas.addEventListener('webglcontextlost', (e) => {
+  e.preventDefault();
+  hud.showToast('Graphics context paused — restoring Broodisle...');
+});
+
+canvas.addEventListener('webglcontextrestored', () => {
+  applyGraphicsAndBuildWorld(store.get().settings.graphics);
+  renderAllHud();
 });
 
 let lastTime = performance.now();
@@ -861,6 +931,30 @@ function animate(now) {
 
   const s = store.get();
   const frameInput = input.sample();
+
+  // Live FPS sampling + gentle mobile adaptive resolution guard
+  fpsFrames++;
+  fpsAccum += dt;
+  if (fpsAccum >= 1.0) {
+    currentFps = Math.round(fpsFrames / fpsAccum);
+    fpsFrames = 0;
+    fpsAccum = 0;
+    if (input.isTouchDevice && currentFps < 26) {
+      lowFpsStreak++;
+      if (lowFpsStreak >= 3 && renderer.getPixelRatio() > 0.85) {
+        renderer.setPixelRatio(0.85);
+        lowFpsStreak = 0;
+      }
+    } else {
+      lowFpsStreak = 0;
+    }
+  }
+
+  // Safely pause raids, decay & movement while inspecting Atlas, Sanctuary, Defense or Settings
+  if (hud.isAnyModalOpen()) {
+    renderer.render(scene, camera);
+    return;
+  }
 
   s.world.timeOfDay += dt / WORLD.dayLengthSeconds;
   if (s.world.timeOfDay >= 1) {

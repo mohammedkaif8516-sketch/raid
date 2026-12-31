@@ -1,4 +1,4 @@
-// @broodisle-phase5
+// @broodisle-phase6
 import { DEFENSE_COSTS, GRAPHICS_PRESETS, LIMITS, NEST_BUILD_COST, WORLD } from '../config.js';
 import { ELEMENTS, getGrowthStage, getNextGrowthStage } from '../data/dragons.js';
 import { COLOR_PALETTES, HORN_STYLES, RARE_MUTATIONS, WING_STYLES } from '../data/genes.js';
@@ -24,6 +24,14 @@ function formatTimeOfDay(t) {
   return '✨ Night';
 }
 
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
 export class HudManager {
   constructor(root, callbacks) {
     this.root = root;
@@ -36,23 +44,37 @@ export class HudManager {
     this.parentAId = null;
     this.parentBId = null;
     this.treeDragonId = null;
+    this.renamingDragonId = null;
     this.tutorialDismissed = false;
     this.touchControlsVisible = callbacks.isTouchDevice;
+    this.cardCollapsed =
+      typeof window !== 'undefined' && (window.innerWidth < 760 || window.innerHeight < 500);
+    this.showFps = false;
     this.resetArmed = false;
     this.mapBaseCanvas = null;
+
+    // Smart render fingerprints to prevent innerHTML clobbering during clicks & selects
+    this._lastRosterKey = '';
+    this._lastCompanionKey = '';
+    this._lastSanctuaryKey = '';
+    this._lastDefenseKey = '';
+    this._lastLandmarkKey = '';
 
     this._buildDom();
     this._bindJoystick();
   }
 
   _buildDom() {
+    const canFullscreen = Boolean(document.documentElement.requestFullscreen);
+
     this.root.innerHTML = `
       <div class="top-bar">
         <div class="pill-group hud-interactive">
           <div class="pill" id="hud-day">Day 1 · ☀️ Morning</div>
           <div class="pill" id="hud-region">🏡 Home Village</div>
           <div class="pill" id="hud-village-hp">🏘️ 100%</div>
-          <div class="pill" id="hud-inv">🍒 0 · ✨ 0 · 🪵 0 · 🪨 0</div>
+          <div class="pill" id="hud-inv">🍒 0 · 🍎 0 · ✨ 0 · 🪵 0 · 🪨 0</div>
+          <div class="pill hidden" id="hud-fps">60 FPS</div>
         </div>
         <div class="pill-group hud-interactive">
           <button class="icon-btn" id="btn-defense" title="Village Defense & Build (V)">🛡️ Defend</button>
@@ -60,6 +82,7 @@ export class HudManager {
           <button class="icon-btn" id="btn-sanctuary" title="Breeding & Family Tree (B)">🥚 Sanctuary</button>
           <button class="icon-btn" id="btn-weather" title="Cycle Gentle Weather">☀️ Clear</button>
           <button class="icon-btn" id="btn-time-skip" title="Toggle Day / Fireflies Night">✨ Night</button>
+          ${canFullscreen ? '<button class="icon-btn" id="btn-fullscreen" title="Toggle Fullscreen">⛶</button>' : ''}
           <button class="icon-btn" id="btn-mute" title="Toggle Audio">🔊</button>
           <button class="icon-btn" id="btn-settings" title="Settings">⚙️</button>
         </div>
@@ -132,7 +155,8 @@ export class HudManager {
       <div class="modal-backdrop hud-interactive hidden" id="defense-modal">
         <div class="modal-card modal-wide">
           <div class="modal-header-row">
-            <h3 class="modal-title" style="margin:0;">🛡️ Village Defenses & Raids</h3>
+            <h3 class="modal-title" style="margin:0;">🛡️ Village Defenses &amp; Raids</h3>
+            <span class="pause-pill">⏸ Paused</span>
             <button class="icon-btn" id="btn-close-defense" style="min-height:34px; padding:4px 12px;">Close</button>
           </div>
           <div id="defense-body"></div>
@@ -143,7 +167,8 @@ export class HudManager {
         <div class="modal-card modal-map">
           <div class="modal-header-row">
             <h3 class="modal-title" style="margin:0;">🗺️ Broodisle Atlas</h3>
-            <span class="stage-pill" id="map-discovered-count">1 / 10 Discovered</span>
+            <span class="stage-pill" id="map-discovered-count">1 / 10 Regions</span>
+            <span class="stage-pill" id="map-eggs-count">🥚 0 / 7 Wild Eggs</span>
             <button class="icon-btn" id="btn-close-map" style="min-height:34px; padding:4px 12px;">Close</button>
           </div>
           <div class="map-layout">
@@ -165,10 +190,11 @@ export class HudManager {
         <div class="modal-card modal-wide">
           <div class="modal-header-row">
             <h3 class="modal-title" style="margin:0;">🏛️ Brood Sanctuary</h3>
+            <span class="pause-pill">⏸ Paused</span>
             <button class="icon-btn" id="btn-close-sanctuary" style="min-height:34px; padding:4px 12px;">Close</button>
           </div>
           <div class="tab-row">
-            <button class="tab-btn active" data-tab="breed">💞 Breed & Preview</button>
+            <button class="tab-btn active" data-tab="breed">💞 Breed &amp; Preview</button>
             <button class="tab-btn" data-tab="tree">🌿 Family Tree</button>
             <button class="tab-btn" data-tab="nests">🪺 Nests</button>
           </div>
@@ -178,7 +204,10 @@ export class HudManager {
 
       <div class="modal-backdrop hud-interactive hidden" id="settings-modal">
         <div class="modal-card">
-          <h3 class="modal-title">Broodisle Settings</h3>
+          <div class="modal-header-row">
+            <h3 class="modal-title" style="margin:0;">Broodisle Settings</h3>
+            <span class="pause-pill">⏸ Paused</span>
+          </div>
 
           <div class="setting-row">
             <span class="setting-label">Raid Difficulty</span>
@@ -198,9 +227,18 @@ export class HudManager {
             </div>
           </div>
 
+          <div class="setting-row" style="display:flex; gap:8px;">
+            <button class="action-btn" id="btn-toggle-touch" style="flex:1;">
+              Touch: ${this.touchControlsVisible ? 'Shown' : 'Hidden'}
+            </button>
+            <button class="action-btn" id="btn-toggle-fps" style="flex:1;">
+              FPS: Off
+            </button>
+          </div>
+
           <div class="setting-row">
-            <button class="action-btn" id="btn-toggle-touch" style="width:100%;">
-              Touch Controls: ${this.touchControlsVisible ? 'Shown' : 'Hidden'}
+            <button class="action-btn" id="btn-unstuck" style="width:100%;">
+              🏡 Return to Home Village (Unstuck)
             </button>
           </div>
 
@@ -209,7 +247,7 @@ export class HudManager {
             <button class="action-btn danger-btn" id="btn-reset-save" style="flex:1;">Reset Save</button>
           </div>
 
-          <button class="action-btn" id="btn-close-settings" style="width:100%;">Close</button>
+          <button class="action-btn" id="btn-close-settings" style="width:100%;">Close (Esc)</button>
         </div>
       </div>
     `;
@@ -218,6 +256,7 @@ export class HudManager {
     this.elRegion = this.root.querySelector('#hud-region');
     this.elVillageHp = this.root.querySelector('#hud-village-hp');
     this.elInv = this.root.querySelector('#hud-inv');
+    this.elFps = this.root.querySelector('#hud-fps');
     this.elMute = this.root.querySelector('#btn-mute');
     this.elWeather = this.root.querySelector('#btn-weather');
     this.elTimeSkip = this.root.querySelector('#btn-time-skip');
@@ -239,9 +278,11 @@ export class HudManager {
     this.elMapModal = this.root.querySelector('#map-modal');
     this.elMapCanvas = this.root.querySelector('#island-map-canvas');
     this.elMapCount = this.root.querySelector('#map-discovered-count');
+    this.elMapEggsCount = this.root.querySelector('#map-eggs-count');
     this.elLandmarkList = this.root.querySelector('#landmark-list');
     this.elTouchLayer = this.root.querySelector('#touch-layer');
     this.elToggleTouch = this.root.querySelector('#btn-toggle-touch');
+    this.elToggleFps = this.root.querySelector('#btn-toggle-fps');
     this.elResetBtn = this.root.querySelector('#btn-reset-save');
     this.elFlightHud = this.root.querySelector('#flight-hud');
     this.elFlightMode = this.root.querySelector('#flight-mode');
@@ -255,6 +296,7 @@ export class HudManager {
     this.elMute.addEventListener('click', () => this.cb.onToggleMute());
     this.elWeather.addEventListener('click', () => this.cb.onCycleWeather());
     this.elTimeSkip.addEventListener('click', () => this.cb.onToggleDayNight());
+    this.root.querySelector('#btn-fullscreen')?.addEventListener('click', () => this.cb.onToggleFullscreen?.());
 
     this.root.querySelector('#btn-defense').addEventListener('click', () => this.toggleDefense(true));
     this.root.querySelector('#btn-close-defense').addEventListener('click', () => this.toggleDefense(false));
@@ -277,6 +319,7 @@ export class HudManager {
     this.root.querySelectorAll('[data-tab]').forEach((btn) => {
       btn.addEventListener('click', () => {
         this.sanctuaryTab = btn.dataset.tab;
+        this._lastSanctuaryKey = '';
         this.cb.onRequestRender();
       });
     });
@@ -326,7 +369,19 @@ export class HudManager {
     this.elToggleTouch.addEventListener('click', () => {
       this.touchControlsVisible = !this.touchControlsVisible;
       this.elTouchLayer.classList.toggle('hidden', !this.touchControlsVisible);
-      this.elToggleTouch.textContent = `Touch Controls: ${this.touchControlsVisible ? 'Shown' : 'Hidden'}`;
+      this.elToggleTouch.textContent = `Touch: ${this.touchControlsVisible ? 'Shown' : 'Hidden'}`;
+    });
+
+    this.elToggleFps.addEventListener('click', () => {
+      this.showFps = !this.showFps;
+      this.elFps.classList.toggle('hidden', !this.showFps);
+      this.elToggleFps.textContent = `FPS: ${this.showFps ? 'On' : 'Off'}`;
+      this.cb.onToggleFps?.(this.showFps);
+    });
+
+    this.root.querySelector('#btn-unstuck').addEventListener('click', () => {
+      this.closeAllModals();
+      this.cb.onUnstuckToVillage?.();
     });
 
     this.root.querySelector('#btn-save-now').addEventListener('click', () => this.cb.onSaveNow());
@@ -342,11 +397,9 @@ export class HudManager {
       }
       this.resetArmed = false;
       this.elResetBtn.textContent = 'Reset Save';
-      this.toggleSettings(false);
-      this.toggleSanctuary(false);
-      this.toggleMap(false);
-      this.toggleDefense(false);
+      this.closeAllModals();
       this.tutorialDismissed = false;
+      this.invalidateCache();
       this.cb.onResetSave();
     });
   }
@@ -391,47 +444,75 @@ export class HudManager {
     zone.addEventListener('pointercancel', release);
   }
 
+  invalidateCache() {
+    this._lastRosterKey = '';
+    this._lastCompanionKey = '';
+    this._lastSanctuaryKey = '';
+    this._lastDefenseKey = '';
+    this._lastLandmarkKey = '';
+  }
+
+  isAnyModalOpen() {
+    return this.settingsOpen || this.sanctuaryOpen || this.mapOpen || this.defenseOpen;
+  }
+
+  closeAllModals() {
+    this.settingsOpen = false;
+    this.sanctuaryOpen = false;
+    this.mapOpen = false;
+    this.defenseOpen = false;
+    this.elSettings.classList.add('hidden');
+    this.elSanctuary.classList.add('hidden');
+    this.elMapModal.classList.add('hidden');
+    this.elDefenseModal.classList.add('hidden');
+  }
+
   toggleSettings(open) {
+    if (open) this.closeAllModals();
     this.settingsOpen = open;
     this.elSettings.classList.toggle('hidden', !open);
   }
 
   toggleSanctuary(open) {
+    if (open) this.closeAllModals();
     this.sanctuaryOpen = open;
     this.elSanctuary.classList.toggle('hidden', !open);
     if (open) {
-      this.toggleMap(false);
-      this.toggleDefense(false);
+      this._lastSanctuaryKey = '';
       this.cb.onRequestRender();
     }
   }
 
   toggleMap(open) {
+    if (open) this.closeAllModals();
     this.mapOpen = open;
     this.elMapModal.classList.toggle('hidden', !open);
     if (open) {
-      this.toggleSanctuary(false);
-      this.toggleDefense(false);
+      this._lastLandmarkKey = '';
       this.cb.onRequestRender();
     }
   }
 
   toggleDefense(open) {
+    if (open) this.closeAllModals();
     this.defenseOpen = open;
     this.elDefenseModal.classList.toggle('hidden', !open);
     if (open) {
-      this.toggleSanctuary(false);
-      this.toggleMap(false);
+      this._lastDefenseKey = '';
       this.cb.onRequestRender();
     }
   }
 
   showToast(message) {
+    // Keep toast stack tidy (max 3 simultaneous)
+    while (this.elToastStack.children.length >= 3) {
+      this.elToastStack.firstElementChild?.remove();
+    }
     const el = document.createElement('div');
     el.className = 'toast';
     el.textContent = message;
     this.elToastStack.appendChild(el);
-    setTimeout(() => el.remove(), 3600);
+    setTimeout(() => el.remove(), 3400);
   }
 
   setInteractPrompt(label) {
@@ -439,7 +520,9 @@ export class HudManager {
       this.elPrompt.classList.add('hidden');
       return;
     }
-    this.elPromptLabel.textContent = label;
+    if (this.elPromptLabel.textContent !== label) {
+      this.elPromptLabel.textContent = label;
+    }
     this.elPrompt.classList.remove('hidden');
   }
 
@@ -506,7 +589,14 @@ export class HudManager {
 
   _renderMapModal(state, worldMeta, raidInfo) {
     const discovered = new Set(state.world.discoveredLandmarks || ['home_village']);
-    this.elMapCount.textContent = `${discovered.size} / ${LANDMARKS.length} Discovered`;
+    this.elMapCount.textContent = `${discovered.size} / ${LANDMARKS.length} Regions`;
+
+    const wildIds = ['egg_meadow_01', 'egg_pond_02', 'egg_forest_03', 'egg_cliffs_04', 'egg_peak_05', 'egg_cave_06', 'egg_sky_07'];
+    const foundWild = wildIds.filter((id) => {
+      const e = (state.eggs || []).find((x) => x.id === id);
+      return !e || e.hatched || !isWildEggLocation(e.location);
+    }).length;
+    this.elMapEggsCount.textContent = `🥚 ${foundWild} / 7 Wild Eggs`;
 
     const canvas = this.elMapCanvas;
     const ctx = canvas.getContext('2d');
@@ -524,7 +614,7 @@ export class HudManager {
     ctx.fillText('W', 12, size / 2 + 4);
     ctx.fillText('E', size - 12, size / 2 + 4);
 
-    // Raider Cove Raft marker (highlighted when eggs are stolen)
+    // Raider Cove Raft marker
     const cx = toMap(RAIDER_COVE_CAMP.x);
     const cz = toMap(RAIDER_COVE_CAMP.z);
     ctx.fillStyle = raidInfo?.stolenCount > 0 ? '#e85d4c' : 'rgba(130, 87, 55, 0.7)';
@@ -580,7 +670,6 @@ export class HudManager {
       ctx.stroke();
     }
 
-    // Active Raiders on map
     for (const rp of worldMeta?.raiderPositions || []) {
       ctx.fillStyle = '#e54d42';
       ctx.strokeStyle = '#fff';
@@ -610,27 +699,35 @@ export class HudManager {
     ctx.stroke();
     ctx.restore();
 
-    this.elLandmarkList.innerHTML = LANDMARKS.map((lm) => {
-      const isDisc = discovered.has(lm.id);
-      const isHere = worldMeta?.biomeId === lm.id;
-      return `<div class="landmark-row ${isHere ? 'here' : ''}">
-        <div>
-          <div class="landmark-name">${lm.icon} ${isDisc ? lm.name : 'Undiscovered Region'} ${isHere ? '<span class="stage-pill">Here</span>' : ''}</div>
-          <div class="tree-sub">${isDisc ? lm.description : 'Explore Broodisle to reveal this landmark.'}</div>
-        </div>
-        ${isDisc ? `<button class="order-toggle" data-travel="${lm.id}">Travel</button>` : '<span class="tree-sub">🔒</span>'}
-      </div>`;
-    }).join('');
+    const lmKey = `${Array.from(discovered).join(',')}-${worldMeta?.biomeId || ''}`;
+    if (lmKey !== this._lastLandmarkKey) {
+      this._lastLandmarkKey = lmKey;
+      this.elLandmarkList.innerHTML = LANDMARKS.map((lm) => {
+        const isDisc = discovered.has(lm.id);
+        const isHere = worldMeta?.biomeId === lm.id;
+        return `<div class="landmark-row ${isHere ? 'here' : ''}">
+          <div>
+            <div class="landmark-name">${lm.icon} ${isDisc ? lm.name : 'Undiscovered Region'} ${isHere ? '<span class="stage-pill">Here</span>' : ''}</div>
+            <div class="tree-sub">${isDisc ? lm.description : 'Explore Broodisle to reveal this landmark.'}</div>
+          </div>
+          ${isDisc ? `<button class="order-toggle" data-travel="${lm.id}">Travel</button>` : '<span class="tree-sub">🔒</span>'}
+        </div>`;
+      }).join('');
 
-    this.elLandmarkList.querySelectorAll('[data-travel]').forEach((btn) => {
-      btn.addEventListener('click', () => this.cb.onFastTravel(btn.dataset.travel));
-    });
+      this.elLandmarkList.querySelectorAll('[data-travel]').forEach((btn) => {
+        btn.addEventListener('click', () => this.cb.onFastTravel(btn.dataset.travel));
+      });
+    }
   }
 
   _renderDefenseModal(state, raidInfo) {
     const inv = state.player.inventory;
     const def = state.world.defenses;
     const hpPct = Math.round((def.villageHp / (def.villageMaxHp || 100)) * 100);
+    const defKey = `${hpPct}-${def.towers.length}-${def.walls.length}-${inv.driftwood || 0}-${inv.meadow_stone || 0}-${state.settings.difficulty}-${raidInfo?.phase}-${raidInfo?.stolenCount}-${state.world.raid.nextRaidDay}-${state.world.raid.raidsRepelled}`;
+    if (defKey === this._lastDefenseKey) return;
+    this._lastDefenseKey = defKey;
+
     const canTower =
       (inv.driftwood || 0) >= DEFENSE_COSTS.tower.driftwood &&
       (inv.meadow_stone || 0) >= DEFENSE_COSTS.tower.meadow_stone &&
@@ -646,7 +743,7 @@ export class HudManager {
 
     const stolenNote =
       raidInfo?.stolenCount > 0
-        ? `<div class="warn-box">🏴‍☠️ <strong>${raidInfo.stolenCount} stolen egg(s)</strong> held at the southwest <strong>Raider Cove Raft</strong>! Fly or swim out (see red square on Map) and defeat the guards to reclaim them.</div>`
+        ? `<div class="warn-box">🏴‍☠️ <strong>${raidInfo.stolenCount} stolen egg(s)</strong> held at the southwest <strong>Raider Cove Raft</strong>! Fly or swim out (red square on Map) and defeat the guards to reclaim them.</div>`
         : '';
 
     this.elDefenseBody.innerHTML = `
@@ -669,7 +766,7 @@ export class HudManager {
         <div class="nest-row">
           <div>
             <strong>🗼 Sunstone Tower</strong> <span class="stage-pill">${def.towers.length}/${LIMITS.maxTowers}</span>
-            <div class="tree-sub">Auto-fires golden spark bolts at nearby sea &amp; air raiders (🪵 ${DEFENSE_COSTS.tower.driftwood}, 🪨 ${DEFENSE_COSTS.tower.meadow_stone})</div>
+            <div class="tree-sub">Auto-fires golden spark bolts at sea &amp; air raiders (🪵 ${DEFENSE_COSTS.tower.driftwood}, 🪨 ${DEFENSE_COSTS.tower.meadow_stone})</div>
           </div>
           <button class="action-btn primary" id="btn-build-tower" ${!canTower ? 'disabled' : ''}>Build</button>
         </div>
@@ -731,6 +828,10 @@ export class HudManager {
     const vHp = Math.round((state.world.defenses.villageHp / (state.world.defenses.villageMaxHp || 100)) * 100);
     this.elVillageHp.textContent = `🏘️ ${vHp}%`;
 
+    if (this.showFps && typeof worldMeta?.fps === 'number') {
+      this.elFps.textContent = `${worldMeta.fps} FPS`;
+    }
+
     const wSpec = WEATHER_TYPES.find((w) => w.id === state.world.weather) || WEATHER_TYPES[0];
     this.elWeather.textContent = `${nightFactor > 0.35 ? wSpec.nightIcon : wSpec.icon} ${nightFactor > 0.35 ? wSpec.nightName : wSpec.name}`;
 
@@ -739,7 +840,7 @@ export class HudManager {
     this.elRegion.textContent = `${lm.icon} ${lm.name}${modeTag}`;
 
     const inv = state.player.inventory;
-    this.elInv.textContent = `🍒 ${inv.sunberry || 0} · ✨ ${inv.warm_ember || 0} · 🪵 ${inv.driftwood || 0} · 🪨 ${inv.meadow_stone || 0}`;
+    this.elInv.textContent = `🍒 ${inv.sunberry || 0} · 🍎 ${inv.honey_apple || 0} · ✨ ${inv.warm_ember || 0} · 🪵 ${inv.driftwood || 0} · 🪨 ${inv.meadow_stone || 0}`;
     this.elMute.textContent = state.settings.muted ? '🔇' : '🔊';
 
     this.root.querySelectorAll('[data-preset]').forEach((btn) => {
@@ -749,7 +850,6 @@ export class HudManager {
       btn.classList.toggle('active', btn.dataset.difficulty === state.settings.difficulty);
     });
 
-    // Raid status banner (Warning / Active / Stolen Egg Recovery)
     if (raidInfo && raidInfo.phase === 'warning') {
       this.elRaidBanner.classList.remove('hidden');
       this.elRaidBadge.textContent = `⚠️ ${raidInfo.warningSeconds}s`;
@@ -774,32 +874,44 @@ export class HudManager {
       this.elTutorial.classList.add('hidden');
     }
 
-    if (state.dragons.length > 0) {
-      this.elRoster.innerHTML = state.dragons
-        .map((d) => {
-          const active = d.id === state.selectedDragonId || (!state.selectedDragonId && d === state.dragons[0]);
-          const pal = COLOR_PALETTES[d.genes.paletteId]?.primary || '#eb744c';
-          return `<button class="roster-chip ${active ? 'active' : ''}" data-select-dragon="${d.id}">
-            <span class="swatch-dot" style="background:${pal}"></span>${d.name}${d.injured ? ' 💤' : ''}
-          </button>`;
-        })
-        .join('');
-      this.elRoster.querySelectorAll('[data-select-dragon]').forEach((btn) => {
-        btn.addEventListener('click', () => this.cb.onSelectDragon(btn.dataset.selectDragon));
-      });
-    } else {
-      this.elRoster.innerHTML = '';
+    // Smart roster strip rendering (only rewrites when roster/selection/injury changes)
+    const rosterKey = state.dragons
+      .map((d) => `${d.id}:${d.name}:${d.injured ? 1 : 0}`)
+      .join('|') + `#${state.selectedDragonId || ''}`;
+    if (rosterKey !== this._lastRosterKey) {
+      this._lastRosterKey = rosterKey;
+      if (state.dragons.length > 0) {
+        this.elRoster.innerHTML = state.dragons
+          .map((d) => {
+            const active = d.id === state.selectedDragonId || (!state.selectedDragonId && d === state.dragons[0]);
+            const pal = COLOR_PALETTES[d.genes.paletteId]?.primary || '#eb744c';
+            return `<button class="roster-chip ${active ? 'active' : ''}" data-select-dragon="${d.id}">
+              <span class="swatch-dot" style="background:${pal}"></span>${escapeHtml(d.name)}${d.injured ? ' 💤' : ''}
+            </button>`;
+          })
+          .join('');
+        this.elRoster.querySelectorAll('[data-select-dragon]').forEach((btn) => {
+          btn.addEventListener('click', () => this.cb.onSelectDragon(btn.dataset.selectDragon));
+        });
+      } else {
+        this.elRoster.innerHTML = '';
+      }
     }
 
+    // Smart companion card rendering (skip clobbering while inline rename input is focused)
     const activeDragon = state.dragons.find((d) => d.id === state.selectedDragonId) || state.dragons[0] || null;
     const nestingEggs = state.eggs.filter((e) => !e.hatched && e.location === 'nest');
+    const renameFocused = this.elCompanion.querySelector('#input-rename-dragon') === document.activeElement;
 
-    if (activeDragon) {
-      this._renderDragonCard(activeDragon, inv, isFlying, nestingEggs, state.world.nests, nightFactor, worldMeta?.abilityCd || 0);
-    } else if (nestingEggs.length > 0) {
-      this._renderEggCard(nestingEggs[0], inv, state.world.nests, nightFactor);
-    } else {
-      this.elCompanion.innerHTML = '';
+    if (!renameFocused) {
+      if (activeDragon) {
+        this._renderDragonCard(activeDragon, inv, isFlying, nestingEggs, state.world.nests, nightFactor, worldMeta?.abilityCd || 0);
+      } else if (nestingEggs.length > 0) {
+        this._renderEggCard(nestingEggs[0], inv, state.world.nests, nightFactor);
+      } else if (this._lastCompanionKey !== 'empty') {
+        this._lastCompanionKey = 'empty';
+        this.elCompanion.innerHTML = '';
+      }
     }
 
     if (this.sanctuaryOpen) this._renderSanctuary(state, nightFactor);
@@ -814,25 +926,39 @@ export class HudManager {
     const nest = nests.find((n) => n.id === (egg.nestId || 'nest_hearth'));
     const cond = getEggConditionMultiplier(egg, nest, nightFactor);
 
+    const key = `egg:${egg.id}:${pct}:${embers}:${cond.label}:${this.cardCollapsed ? 1 : 0}`;
+    if (key === this._lastCompanionKey) return;
+    this._lastCompanionKey = key;
+
     this.elCompanion.innerHTML = `
-      <div class="companion-card">
+      <div class="companion-card ${this.cardCollapsed ? 'collapsed' : ''}">
         <div class="card-header">
-          <div class="card-title">🥚 ${egg.name}</div>
-          <span class="stage-pill">${elem.name}</span>
+          <div class="card-title">🥚 ${escapeHtml(egg.name)}</div>
+          <div style="display:flex; align-items:center; gap:5px;">
+            <span class="stage-pill">${pct}% · ${elem.name}</span>
+            <button class="mini-icon-btn" id="btn-collapse-card" title="Toggle Card">${this.cardCollapsed ? '▴' : '▾'}</button>
+          </div>
         </div>
-        <div class="card-meta">${nest?.name || 'Hearth Nest'} · ${cond.label}</div>
-        <div class="meter-row">
-          <span>Hatch</span>
-          <div class="meter-track"><div class="meter-fill fill-warm" style="width:${pct}%"></div></div>
-          <span>${pct}%</span>
-        </div>
-        <div class="action-grid">
-          <button class="action-btn primary" id="btn-warm-egg">🔥 Warm Gently</button>
-          <button class="action-btn" id="btn-use-ember" ${embers < 1 ? 'disabled' : ''}>✨ Ember (${embers})</button>
-        </div>
+        ${this.cardCollapsed ? '' : `
+          <div class="card-meta">${nest?.name || 'Hearth Nest'} · ${cond.label}</div>
+          <div class="meter-row">
+            <span>Hatch</span>
+            <div class="meter-track"><div class="meter-fill fill-warm" style="width:${pct}%"></div></div>
+            <span>${pct}%</span>
+          </div>
+          <div class="action-grid">
+            <button class="action-btn primary" id="btn-warm-egg">🔥 Warm Gently</button>
+            <button class="action-btn" id="btn-use-ember" ${embers < 1 ? 'disabled' : ''}>✨ Ember (${embers})</button>
+          </div>
+        `}
       </div>
     `;
 
+    this.elCompanion.querySelector('#btn-collapse-card')?.addEventListener('click', () => {
+      this.cardCollapsed = !this.cardCollapsed;
+      this._lastCompanionKey = '';
+      this.cb.onRequestRender();
+    });
     this.elCompanion.querySelector('#btn-warm-egg')?.addEventListener('click', () => this.cb.onWarmEgg(egg.id, false));
     this.elCompanion.querySelector('#btn-use-ember')?.addEventListener('click', () => this.cb.onWarmEgg(egg.id, true));
   }
@@ -846,71 +972,129 @@ export class HudManager {
     const horns = HORN_STYLES[dragon.genes.hornStyle]?.name || 'Nubs';
     const mut = dragon.genes.mutation ? ` · ⭐ ${RARE_MUTATIONS[dragon.genes.mutation]?.name}` : '';
     const berries = inv.sunberry || 0;
+    const apples = inv.honey_apple || 0;
     const hpVal = Math.round(dragon.hp ?? 100);
+    const hunVal = Math.round(dragon.hunger);
+    const bondVal = Math.round(dragon.bond);
+    const cdKey = abilityCd > 0.1 ? abilityCd.toFixed(1) : '0';
+    const e0 = nestingEggs[0];
+    const e0Pct = e0 ? Math.round(e0.progress * 100) : -1;
+    const isRenaming = this.renamingDragonId === dragon.id;
+
+    const key = `drg:${dragon.id}:${dragon.name}:${dragon.xp}:${hpVal}:${hunVal}:${bondVal}:${dragon.resting ? 1 : 0}:${dragon.injured ? 1 : 0}:${dragon.order}:${berries}:${apples}:${isFlying ? 1 : 0}:${cdKey}:${e0?.id || ''}:${e0Pct}:${this.cardCollapsed ? 1 : 0}:${isRenaming ? 1 : 0}`;
+    if (key === this._lastCompanionKey) return;
+    this._lastCompanionKey = key;
+
     const xpLabel = nextStage ? `${dragon.xp}/${nextStage.minXp} XP` : 'Max';
     const rideLabel = isFlying
-      ? `⬇️ Dismount (R)`
+      ? '⬇️ Land (R)'
       : stage.canRide
-      ? `🪽 Ride ${dragon.name} (R)`
-      : `🔒 Ride at Adult (${dragon.xp}/260)`;
+      ? `🪽 Ride (R)`
+      : `🔒 Adult (${dragon.xp}/260)`;
     const powerLabel = dragon.injured
-      ? '💤 Recovering...'
+      ? '💤 Resting...'
       : abilityCd > 0.1
       ? `⏳ ${abilityCd.toFixed(1)}s`
       : `✨ ${elem.abilityName} (X)`;
 
+    const feedLabel = berries > 0 ? `🍒 Feed (${berries})` : apples > 0 ? `🍎 Apple (${apples})` : '🍒 Feed (0)';
+    const canFeed = (berries > 0 || apples > 0) && !isFlying;
+
     let eggStrip = '';
-    if (nestingEggs.length > 0) {
-      const e0 = nestingEggs[0];
+    if (e0) {
       const nest = nests.find((n) => n.id === e0.nestId);
       const cond = getEggConditionMultiplier(e0, nest, nightFactor);
       eggStrip = `
         <div class="mini-egg-strip">
-          <span>🥚 ${e0.name} (${Math.round(e0.progress * 100)}% · ${cond.label})</span>
+          <span>🥚 ${escapeHtml(e0.name)} (${e0Pct}% · ${cond.label})</span>
           <button class="order-toggle" id="btn-mini-warm">Warm</button>
         </div>
       `;
     }
 
+    const titleHtml = isRenaming
+      ? `<div class="rename-row">
+          <input id="input-rename-dragon" class="rename-input" maxlength="16" value="${escapeHtml(dragon.name)}" />
+          <button class="mini-icon-btn" id="btn-save-rename">✓</button>
+        </div>`
+      : `<div class="card-title">
+          🐉 ${escapeHtml(dragon.name)}
+          <button class="mini-icon-btn" id="btn-start-rename" title="Rename Dragon">✏️</button>
+        </div>`;
+
     this.elCompanion.innerHTML = `
-      <div class="companion-card">
+      <div class="companion-card ${this.cardCollapsed ? 'collapsed' : ''}">
         <div class="card-header">
-          <div class="card-title">🐉 ${dragon.name}</div>
-          <span class="stage-pill">${stage.name} · ${xpLabel}</span>
+          ${titleHtml}
+          <div style="display:flex; align-items:center; gap:5px;">
+            <span class="stage-pill">${stage.name} · ${xpLabel}</span>
+            <button class="mini-icon-btn" id="btn-collapse-card" title="Toggle Card">${this.cardCollapsed ? '▴' : '▾'}</button>
+          </div>
         </div>
-        <div class="card-meta">${elem.name} · ${dragon.temperament} · ${pal}, ${wings}, ${horns}${mut}</div>
-        <div class="meter-row">
-          <span>Health</span>
-          <div class="meter-track"><div class="meter-fill fill-mood" style="width:${hpVal}%"></div></div>
-          <span>${hpVal}</span>
-        </div>
-        <div class="meter-row">
-          <span>Hunger</span>
-          <div class="meter-track"><div class="meter-fill fill-hunger" style="width:${Math.round(dragon.hunger)}%"></div></div>
-          <span>${Math.round(dragon.hunger)}</span>
-        </div>
-        <div class="meter-row">
-          <span>Bond</span>
-          <div class="meter-track"><div class="meter-fill fill-bond" style="width:${Math.round(dragon.bond)}%"></div></div>
-          <span>${Math.round(dragon.bond)}</span>
-        </div>
-        <div class="action-grid">
-          <button class="action-btn primary" id="btn-feed" ${berries < 1 || isFlying ? 'disabled' : ''}>🍒 Feed (${berries})</button>
-          <button class="action-btn" id="btn-pet" ${isFlying ? 'disabled' : ''}>💛 Pet</button>
-          <button class="action-btn" id="btn-play" ${isFlying ? 'disabled' : ''}>✨ Play</button>
-          <button class="action-btn" id="btn-train" ${isFlying ? 'disabled' : ''}>🎯 Train</button>
-        </div>
-        <div class="action-grid" style="margin-top:7px;">
-          <button class="action-btn primary" id="btn-cast-power" ${dragon.injured || abilityCd > 0.1 ? 'disabled' : ''}>${powerLabel}</button>
-          <button class="action-btn ride-btn-full" id="btn-ride" ${(!stage.canRide && !isFlying) || dragon.injured ? 'disabled' : ''}>${rideLabel}</button>
-        </div>
-        <div class="order-row">
-          <button class="order-toggle" id="btn-sleep" ${isFlying ? 'disabled' : ''}>${dragon.resting ? '☀️ Wake' : '💤 Rest'}</button>
-          <button class="order-toggle" id="btn-order" ${isFlying ? 'disabled' : ''}>Order: ${dragon.order}</button>
-        </div>
-        ${eggStrip}
+        ${this.cardCollapsed ? '' : `
+          <div class="card-meta">${elem.name} · ${dragon.temperament} · ${pal}, ${wings}, ${horns}${mut}</div>
+          <div class="meter-row">
+            <span>Health</span>
+            <div class="meter-track"><div class="meter-fill fill-mood" style="width:${hpVal}%"></div></div>
+            <span>${hpVal}</span>
+          </div>
+          <div class="meter-row">
+            <span>Hunger</span>
+            <div class="meter-track"><div class="meter-fill fill-hunger" style="width:${hunVal}%"></div></div>
+            <span>${hunVal}</span>
+          </div>
+          <div class="meter-row">
+            <span>Bond</span>
+            <div class="meter-track"><div class="meter-fill fill-bond" style="width:${bondVal}%"></div></div>
+            <span>${bondVal}</span>
+          </div>
+          <div class="action-grid">
+            <button class="action-btn primary" id="btn-feed" ${!canFeed ? 'disabled' : ''}>${feedLabel}</button>
+            <button class="action-btn" id="btn-pet" ${isFlying ? 'disabled' : ''}>💛 Pet</button>
+            <button class="action-btn" id="btn-play" ${isFlying ? 'disabled' : ''}>✨ Play</button>
+            <button class="action-btn" id="btn-train" ${isFlying ? 'disabled' : ''}>🎯 Train</button>
+          </div>
+          <div class="action-grid" style="margin-top:7px;">
+            <button class="action-btn primary" id="btn-cast-power" ${dragon.injured || abilityCd > 0.1 ? 'disabled' : ''}>${powerLabel}</button>
+            <button class="action-btn ride-btn-full" id="btn-ride" ${(!stage.canRide && !isFlying) || dragon.injured ? 'disabled' : ''}>${rideLabel}</button>
+          </div>
+          <div class="order-row">
+            <button class="order-toggle" id="btn-sleep" ${isFlying ? 'disabled' : ''}>${dragon.resting ? '☀️ Wake' : '💤 Rest'}</button>
+            <button class="order-toggle" id="btn-order" ${isFlying ? 'disabled' : ''}>Order: ${dragon.order}</button>
+          </div>
+          ${eggStrip}
+        `}
       </div>
     `;
+
+    this.elCompanion.querySelector('#btn-collapse-card')?.addEventListener('click', () => {
+      this.cardCollapsed = !this.cardCollapsed;
+      this._lastCompanionKey = '';
+      this.cb.onRequestRender();
+    });
+    this.elCompanion.querySelector('#btn-start-rename')?.addEventListener('click', () => {
+      this.renamingDragonId = dragon.id;
+      this._lastCompanionKey = '';
+      this.cb.onRequestRender();
+      setTimeout(() => this.elCompanion.querySelector('#input-rename-dragon')?.focus(), 10);
+    });
+    const commitRename = () => {
+      const val = this.elCompanion.querySelector('#input-rename-dragon')?.value?.trim();
+      this.renamingDragonId = null;
+      this._lastCompanionKey = '';
+      this._lastRosterKey = '';
+      if (val) this.cb.onRenameDragon?.(dragon.id, val);
+      else this.cb.onRequestRender();
+    };
+    this.elCompanion.querySelector('#btn-save-rename')?.addEventListener('click', commitRename);
+    this.elCompanion.querySelector('#input-rename-dragon')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') commitRename();
+      if (e.key === 'Escape') {
+        this.renamingDragonId = null;
+        this._lastCompanionKey = '';
+        this.cb.onRequestRender();
+      }
+    });
 
     this.elCompanion.querySelector('#btn-feed')?.addEventListener('click', () => this.cb.onDragonAction('eat'));
     this.elCompanion.querySelector('#btn-pet')?.addEventListener('click', () => this.cb.onDragonAction('pet'));
@@ -920,17 +1104,29 @@ export class HudManager {
     this.elCompanion.querySelector('#btn-ride')?.addEventListener('click', () => this.cb.onToggleMount());
     this.elCompanion.querySelector('#btn-sleep')?.addEventListener('click', () => this.cb.onDragonAction('toggleSleep'));
     this.elCompanion.querySelector('#btn-order')?.addEventListener('click', () => this.cb.onToggleOrder());
-    if (nestingEggs.length > 0) {
-      this.elCompanion.querySelector('#btn-mini-warm')?.addEventListener('click', () => this.cb.onWarmEgg(nestingEggs[0].id, false));
+    if (e0) {
+      this.elCompanion.querySelector('#btn-mini-warm')?.addEventListener('click', () => this.cb.onWarmEgg(e0.id, false));
     }
   }
 
   _renderSanctuary(state, nightFactor) {
+    // Never clobber an open <select> dropdown!
+    if (document.activeElement && this.elSanctuaryBody.contains(document.activeElement) && document.activeElement.tagName === 'SELECT') {
+      return;
+    }
+
+    const dragons = state.dragons;
+    const inv = state.player.inventory;
+    const eggSummary = state.eggs.map((e) => `${e.id}:${e.location}:${Math.round(e.progress * 100)}`).join(',');
+    const dSummary = dragons.map((d) => `${d.id}:${d.name}:${d.xp}:${Math.ceil(d.breedCooldown || 0)}`).join(',');
+    const sKey = `${this.sanctuaryTab}|${this.parentAId}|${this.parentBId}|${this.treeDragonId}|${dSummary}|${eggSummary}|${state.world.nests.length}|${inv.driftwood || 0}|${inv.meadow_stone || 0}`;
+    if (sKey === this._lastSanctuaryKey) return;
+    this._lastSanctuaryKey = sKey;
+
     this.root.querySelectorAll('[data-tab]').forEach((b) => {
       b.classList.toggle('active', b.dataset.tab === this.sanctuaryTab);
     });
 
-    const dragons = state.dragons;
     if (this.sanctuaryTab === 'breed') {
       if (dragons.length < 2) {
         this.elSanctuaryBody.innerHTML = `
@@ -957,7 +1153,7 @@ export class HudManager {
 
       const makeOptions = (selectedId) =>
         dragons
-          .map((d) => `<option value="${d.id}" ${d.id === selectedId ? 'selected' : ''}>${d.name} (${ELEMENTS[d.element]?.name || d.element} · ${getGrowthStage(d.xp).name} · Gen ${d.generation || 1})</option>`)
+          .map((d) => `<option value="${d.id}" ${d.id === selectedId ? 'selected' : ''}>${escapeHtml(d.name)} (${ELEMENTS[d.element]?.name || d.element} · ${getGrowthStage(d.xp).name} · Gen ${d.generation || 1})</option>`)
           .join('');
 
       const renderChips = (list, limit = 3) =>
@@ -984,20 +1180,22 @@ export class HudManager {
           <div class="preview-row"><span>Colors</span><div class="chip-wrap">${renderChips(preview.palettes)}</div></div>
           <div class="preview-row"><span>Wings</span><div class="chip-wrap">${renderChips(preview.wings, 2)}</div></div>
           <div class="preview-row"><span>Horns</span><div class="chip-wrap">${renderChips(preview.horns, 2)}</div></div>
-          <div class="preview-row"><span>Tail & Size</span><div class="chip-wrap">${renderChips(preview.tails, 2)} ${renderChips(preview.sizes, 2)}</div></div>
+          <div class="preview-row"><span>Tail &amp; Size</span><div class="chip-wrap">${renderChips(preview.tails, 2)} ${renderChips(preview.sizes, 2)}</div></div>
           <div class="preview-row"><span>Rare Mutation</span><div class="chip-wrap"><span class="trait-chip">⭐ ${preview.mutationPct}% chance</span></div></div>
         </div>
         <button class="action-btn primary" id="btn-confirm-breed" style="width:100%; margin-top:10px;" ${!preview.valid || !freeNest || atDragonCap ? 'disabled' : ''}>
-          💞 Breed Pair & Lay Egg
+          💞 Breed Pair &amp; Lay Egg
         </button>
       `;
 
       this.elSanctuaryBody.querySelector('#sel-parent-a')?.addEventListener('change', (e) => {
         this.parentAId = e.target.value;
+        this._lastSanctuaryKey = '';
         this._renderSanctuary(state, nightFactor);
       });
       this.elSanctuaryBody.querySelector('#sel-parent-b')?.addEventListener('change', (e) => {
         this.parentBId = e.target.value;
+        this._lastSanctuaryKey = '';
         this._renderSanctuary(state, nightFactor);
       });
       this.elSanctuaryBody.querySelector('#btn-confirm-breed')?.addEventListener('click', () => {
@@ -1018,7 +1216,7 @@ export class HudManager {
         if (!d) return `<div class="tree-node muted"><small>${label}</small><div>Wild Origin</div></div>`;
         const pal = d.genes ? COLOR_PALETTES[d.genes.paletteId]?.primary : '#c9b79c';
         const el = ELEMENTS[d.element]?.name || 'Wild';
-        return `<div class="tree-node"><small>${label}</small><div><span class="swatch-dot" style="background:${pal}"></span><strong>${d.name}</strong></div><div class="tree-sub">${el}${d.genes?.mutation ? ' · ⭐' : ''}</div></div>`;
+        return `<div class="tree-node"><small>${label}</small><div><span class="swatch-dot" style="background:${pal}"></span><strong>${escapeHtml(d.name)}</strong></div><div class="tree-sub">${el}${d.genes?.mutation ? ' · ⭐' : ''}</div></div>`;
       };
 
       const gpList = [...(tree.grandparents[0] || []), ...(tree.grandparents[1] || [])];
@@ -1026,7 +1224,7 @@ export class HudManager {
         <div style="margin-bottom:10px;">
           <label class="setting-label">Inspect Lineage</label>
           <select id="sel-tree-dragon" class="warm-select">
-            ${dragons.map((d) => `<option value="${d.id}" ${d.id === focus.id ? 'selected' : ''}>${d.name} (Gen ${d.generation || 1})</option>`).join('')}
+            ${dragons.map((d) => `<option value="${d.id}" ${d.id === focus.id ? 'selected' : ''}>${escapeHtml(d.name)} (Gen ${d.generation || 1})</option>`).join('')}
           </select>
         </div>
         <div class="tree-grid">
@@ -1039,10 +1237,10 @@ export class HudManager {
 
       this.elSanctuaryBody.querySelector('#sel-tree-dragon')?.addEventListener('change', (e) => {
         this.treeDragonId = e.target.value;
+        this._lastSanctuaryKey = '';
         this._renderSanctuary(state, nightFactor);
       });
     } else if (this.sanctuaryTab === 'nests') {
-      const inv = state.player.inventory;
       const canAfford =
         (inv.driftwood || 0) >= NEST_BUILD_COST.driftwood &&
         (inv.meadow_stone || 0) >= NEST_BUILD_COST.meadow_stone;
@@ -1051,7 +1249,7 @@ export class HudManager {
       const listHtml = state.world.nests
         .map((n) => {
           const egg = state.eggs.find((e) => !e.hatched && e.location === 'nest' && e.nestId === n.id);
-          const status = egg ? `🥚 ${egg.name} (${Math.round(egg.progress * 100)}%)` : 'Empty & Ready';
+          const status = egg ? `🥚 ${escapeHtml(egg.name)} (${Math.round(egg.progress * 100)}%)` : 'Empty & Ready';
           return `<div class="nest-row"><div><strong>${n.name}</strong> <span class="stage-pill">${n.kind}</span></div><div class="tree-sub">${status}</div></div>`;
         })
         .join('');

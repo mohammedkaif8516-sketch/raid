@@ -296,4 +296,16 @@ export class AudioEngine {
     const notes = [392.0, 523.25, 659.25, 783.99, 1046.5];
     notes.forEach((n, i) => this._tone(n, n * 1.01, 0.42, 'triangle', 0.2, i * 0.09));
   }
+
+  suspend() {
+    if (this.ctx && this.ctx.state === 'running') {
+      this.ctx.suspend().catch(() => {});
+    }
+  }
+
+  resume() {
+    if (this.ctx && this.ctx.state === 'suspended' && !this.muted) {
+      this.ctx.resume().catch(() => {});
+    }
+  }
 }

@@ -124,8 +124,9 @@ export const DRAGON = {
   bondGainFeed: 10,
   bondGainPet: 9,
   bondGainPlay: 13,
-  xpPerCareAction: 25,
-  trainXpGain: 45
+  xpPerCareAction: 28,
+  trainXpGain: 50,
+  appleXpBonus: 36
 };
 
 export const FLIGHT = {
@@ -167,13 +168,13 @@ export const DEFENSE_COSTS = {
 };
 
 export const COMBAT = {
-  towerRange: 25,
-  towerCooldown: 1.65,
-  towerDamage: 18,
-  dragonAttackCooldown: 1.5,
-  dragonBaseDamage: 16,
-  abilityCooldown: 4.5,
-  abilityRange: 10.5,
-  abilityBaseDamage: 30,
-  injuredRegenPerSec: 9.5
+  towerRange: 27,
+  towerCooldown: 1.45,
+  towerDamage: 20,
+  dragonAttackCooldown: 1.38,
+  dragonBaseDamage: 18,
+  abilityCooldown: 4.0,
+  abilityRange: 11.5,
+  abilityBaseDamage: 32,
+  injuredRegenPerSec: 11.0
 };

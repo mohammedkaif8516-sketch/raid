@@ -439,7 +439,7 @@ export function createVillage(shadowsEnabled, initialNests = []) {
       visual: berries,
       available: true,
       respawnTimer: 0,
-      respawnDuration: 26,
+      respawnDuration: 20,
       popTimer: 0
     });
   });
@@ -484,7 +484,7 @@ export function createVillage(shadowsEnabled, initialNests = []) {
       visual,
       available: true,
       respawnTimer: 0,
-      respawnDuration: 32,
+      respawnDuration: 24,
       popTimer: 0
     });
   });
@@ -563,6 +563,26 @@ export function createVillage(shadowsEnabled, initialNests = []) {
     }
   }
 
+  function dispose() {
+    const seenGeo = new Set();
+    const seenMat = new Set();
+    group.traverse((obj) => {
+      if (obj.geometry && !seenGeo.has(obj.geometry)) {
+        seenGeo.add(obj.geometry);
+        obj.geometry.dispose();
+      }
+      if (obj.material) {
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const m of mats) {
+          if (!seenMat.has(m)) {
+            seenMat.add(m);
+            m.dispose();
+          }
+        }
+      }
+    });
+  }
+
   return {
     group,
     colliders,
@@ -574,6 +594,7 @@ export function createVillage(shadowsEnabled, initialNests = []) {
     harvestNode,
     setBeaconVisible,
     resetNodes,
-    update
+    update,
+    dispose
   };
 }

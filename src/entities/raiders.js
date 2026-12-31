@@ -334,6 +334,28 @@ export class DefenseAndFxManager {
     this.projectiles = [];
     this.puffs = [];
 
+    // Shared geometries & materials for zero-GC cartoon combat FX & defenses
+    this._sharedRingGeo = new THREE.TorusGeometry(0.55, 0.15, 6, 18);
+    this._sharedStarGeo = new THREE.OctahedronGeometry(0.22, 0);
+    this._sharedBoltCoreGeo = new THREE.IcosahedronGeometry(0.28, 0);
+    this._sharedBoltHaloGeo = new THREE.IcosahedronGeometry(0.42, 0);
+    this._defMats = {
+      stone: new THREE.MeshStandardMaterial({ color: '#9ca1a6', roughness: 0.9, flatShading: true }),
+      stoneDark: new THREE.MeshStandardMaterial({ color: '#7b8085', roughness: 0.92, flatShading: true }),
+      wood: new THREE.MeshStandardMaterial({ color: '#875b39', roughness: 0.9, flatShading: true }),
+      woodLight: new THREE.MeshStandardMaterial({ color: '#b58457', roughness: 0.88, flatShading: true }),
+      roof: new THREE.MeshStandardMaterial({ color: '#d46848', roughness: 0.84, flatShading: true }),
+      gold: new THREE.MeshStandardMaterial({ color: '#f0c25b', roughness: 0.45, metalness: 0.28, flatShading: true }),
+      banner: new THREE.MeshStandardMaterial({ color: '#3b8c8c', roughness: 0.8, side: THREE.DoubleSide }),
+      crystal: new THREE.MeshStandardMaterial({
+        color: '#ffe48f',
+        emissive: '#f09f35',
+        emissiveIntensity: 0.85,
+        roughness: 0.28,
+        flatShading: true
+      })
+    };
+
     this._buildRaiderCoveOutpost();
   }
 
@@ -435,20 +457,14 @@ export class DefenseAndFxManager {
 
   // Overhauled Sunstone Towers (masonry, balcony, astrolabe rings) & Meadow Palisade Walls (crest banner & torch)
   syncDefenses(defenses) {
-    const matStone = new THREE.MeshStandardMaterial({ color: '#9ca1a6', roughness: 0.9, flatShading: true });
-    const matStoneDark = new THREE.MeshStandardMaterial({ color: '#7b8085', roughness: 0.92, flatShading: true });
-    const matWood = new THREE.MeshStandardMaterial({ color: '#875b39', roughness: 0.9, flatShading: true });
-    const matWoodLight = new THREE.MeshStandardMaterial({ color: '#b58457', roughness: 0.88, flatShading: true });
-    const matRoof = new THREE.MeshStandardMaterial({ color: '#d46848', roughness: 0.84, flatShading: true });
-    const matGold = new THREE.MeshStandardMaterial({ color: '#f0c25b', roughness: 0.45, metalness: 0.28, flatShading: true });
-    const matBanner = new THREE.MeshStandardMaterial({ color: '#3b8c8c', roughness: 0.8, side: THREE.DoubleSide });
-    const matCrystal = new THREE.MeshStandardMaterial({
-      color: '#ffe48f',
-      emissive: '#f09f35',
-      emissiveIntensity: 0.85,
-      roughness: 0.28,
-      flatShading: true
-    });
+    const matStone = this._defMats.stone;
+    const matStoneDark = this._defMats.stoneDark;
+    const matWood = this._defMats.wood;
+    const matWoodLight = this._defMats.woodLight;
+    const matRoof = this._defMats.roof;
+    const matGold = this._defMats.gold;
+    const matBanner = this._defMats.banner;
+    const matCrystal = this._defMats.crystal;
 
     for (const t of defenses.towers || []) {
       if (this.towerVisuals.has(t.id)) continue;
@@ -525,11 +541,11 @@ export class DefenseAndFxManager {
     }
   }
 
-  // Multi-layered cartoon elemental burst (expanding shock ring + popping comic stars, zero gore)
+  // Multi-layered cartoon elemental burst using shared cached geometries (zero GC spikes)
   spawnElementalBurst(origin, elementId, radius = 4.5) {
     const elem = ELEMENTS[elementId] || ELEMENTS.fire;
     const ring = new THREE.Mesh(
-      new THREE.TorusGeometry(0.55, 0.15, 6, 18),
+      this._sharedRingGeo,
       new THREE.MeshBasicMaterial({ color: elem.accent, transparent: true, opacity: 0.85 })
     );
     ring.rotation.x = Math.PI / 2;
@@ -537,11 +553,10 @@ export class DefenseAndFxManager {
     this.group.add(ring);
     this.puffs.push({ mesh: ring, life: 0.56, maxLife: 0.56, maxScale: radius * 1.32, rise: 0.55, vel: null });
 
-    const starGeo = new THREE.OctahedronGeometry(0.22, 0);
     for (let i = 0; i < 6; i++) {
       const a = (i / 6) * Math.PI * 2;
       const st = new THREE.Mesh(
-        starGeo,
+        this._sharedStarGeo,
         new THREE.MeshBasicMaterial({ color: i % 2 === 0 ? elem.accent : elem.color, transparent: true, opacity: 0.9 })
       );
       st.position.set(origin.x, origin.y + 1.0, origin.z);
@@ -560,9 +575,9 @@ export class DefenseAndFxManager {
   spawnCartoonBolt(fromPos, targetRaider, elementId, damage, slowSec = 0) {
     const elem = ELEMENTS[elementId] || ELEMENTS.light;
     const boltGroup = new THREE.Group();
-    const core = new THREE.Mesh(new THREE.IcosahedronGeometry(0.28, 0), new THREE.MeshBasicMaterial({ color: elem.accent }));
+    const core = new THREE.Mesh(this._sharedBoltCoreGeo, new THREE.MeshBasicMaterial({ color: elem.accent }));
     const halo = new THREE.Mesh(
-      new THREE.IcosahedronGeometry(0.42, 0),
+      this._sharedBoltHaloGeo,
       new THREE.MeshBasicMaterial({ color: elem.color, transparent: true, opacity: 0.45 })
     );
     boltGroup.add(core, halo);
@@ -643,7 +658,6 @@ export class DefenseAndFxManager {
       pf.life -= dt;
       if (pf.life <= 0) {
         this.group.remove(pf.mesh);
-        pf.mesh.geometry?.dispose?.();
         pf.mesh.material?.dispose?.();
         this.puffs.splice(i, 1);
         continue;
@@ -668,9 +682,22 @@ export class DefenseAndFxManager {
 
   dispose() {
     this.scene.remove(this.group);
+    const seenGeo = new Set();
+    const seenMat = new Set();
     this.group.traverse((obj) => {
-      if (obj.geometry) obj.geometry.dispose();
-      if (obj.material) obj.material.dispose();
+      if (obj.geometry && !seenGeo.has(obj.geometry)) {
+        seenGeo.add(obj.geometry);
+        obj.geometry.dispose();
+      }
+      if (obj.material && !seenMat.has(obj.material)) {
+        seenMat.add(obj.material);
+        obj.material.dispose();
+      }
     });
+    this._sharedRingGeo.dispose();
+    this._sharedStarGeo.dispose();
+    this._sharedBoltCoreGeo.dispose();
+    this._sharedBoltHaloGeo.dispose();
+    for (const m of Object.values(this._defMats)) m.dispose();
   }
 }
