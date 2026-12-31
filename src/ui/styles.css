@@ -1452,3 +1452,51 @@ body,
     font-size: 10.5px;
   }
 }
+
+/* Mobile Landscape Declutter & Minimize */
+@media (max-height: 540px), (pointer: coarse) and (max-width: 1024px) {
+  /* Hide desktop-hint Guide banner on mobile (Quest Tracker + Journal cover guidance) */
+  .tutorial-banner {
+    display: none !important;
+  }
+
+  /* Slimmer 2-row top bar */
+  .top-bar {
+    gap: 3px;
+  }
+  .pill-group {
+    gap: 3px;
+  }
+  .pill {
+    padding: 2px 7px;
+    font-size: 10px;
+  }
+  .icon-btn {
+    padding: 3px 7px;
+    min-height: 24px;
+    font-size: 10px;
+  }
+
+  /* Minimize Quest Tracker to a single-line pill cleanly below the top bar */
+  .quest-tracker {
+    top: max(62px, calc(env(safe-area-inset-top) + 58px));
+    left: max(8px, env(safe-area-inset-left));
+    max-width: min(220px, 52vw);
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    border-width: 1.5px;
+  }
+  .quest-tracker #qt-desc {
+    display: none;
+  }
+
+  /* Push Raid Banner, Flight HUD & Toasts cleanly below the top bar */
+  .raid-banner,
+  .flight-hud {
+    top: max(62px, calc(env(safe-area-inset-top) + 58px));
+  }
+  .toast-stack {
+    top: max(92px, calc(env(safe-area-inset-top) + 88px));
+  }
+}
