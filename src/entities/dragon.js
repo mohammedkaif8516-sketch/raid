@@ -498,12 +498,16 @@ export class DragonEntity {
 
   updateMountedFlight(dt, elapsed, flightState) {
     if (this.abilityCooldown > 0) this.abilityCooldown = Math.max(0, this.abilityCooldown - dt);
-    const { flapping, boosting, pitch, roll, speedRatio } = flightState;
+    const { flapping, boosting, pitch, roll, speedRatio, settling = false } = flightState;
     this.group.position.copy(this.pos);
     this.group.rotation.order = 'YXZ';
     this.group.rotation.set(pitch, this.yaw, roll);
 
-    if (flapping) {
+    if (settling) {
+      this.leftWingPivot.rotation.z = THREE.MathUtils.lerp(this.leftWingPivot.rotation.z, -0.34, dt * 9);
+      this.rightWingPivot.rotation.z = THREE.MathUtils.lerp(this.rightWingPivot.rotation.z, 0.34, dt * 9);
+      this.bodyPivot.position.y = THREE.MathUtils.lerp(this.bodyPivot.position.y, 0.68, dt * 9);
+    } else if (flapping) {
       this.flightFlapPhase += dt * (boosting ? 11.5 : 8.2);
       const beat = Math.sin(this.flightFlapPhase);
       const wingAngle = 0.08 + beat * 0.72;
@@ -517,7 +521,8 @@ export class DragonEntity {
       this.bodyPivot.position.y = THREE.MathUtils.lerp(this.bodyPivot.position.y, 0.68, dt * 7);
     }
 
-    for (const leg of this.legs) leg.rotation.x = THREE.MathUtils.lerp(leg.rotation.x, 1.05, dt * 10);
+    const legTarget = settling ? 0 : 1.05;
+    for (const leg of this.legs) leg.rotation.x = THREE.MathUtils.lerp(leg.rotation.x, legTarget, dt * 10);
     this.headPivot.rotation.x = THREE.MathUtils.lerp(this.headPivot.rotation.x, -0.08 - pitch * 0.4, dt * 8);
     this.headPivot.rotation.y = THREE.MathUtils.lerp(this.headPivot.rotation.y, -roll * 0.55, dt * 8);
     const tailWave = Math.sin(elapsed * (4.5 + speedRatio * 4)) * 0.18;

@@ -317,10 +317,12 @@ function handleToggleMount() {
   if (!flightController) return;
 
   if (flightController.active) {
-    flightController.dismount(audio);
-    camera.fov = 56;
-    camera.updateProjectionMatrix();
-    hud.showToast('Landed safely on Broodisle!');
+    if (flightController.isLanding) {
+      hud.showToast('Flaring wings for touchdown...');
+      return;
+    }
+    flightController.beginLanding(audio);
+    hud.showToast('Descending for a graceful landing... (Hold Space to climb back up)');
     renderAllHud();
     return;
   }
@@ -877,10 +879,21 @@ function animate(now) {
   if (frameInput.ability) handleCastAbility();
 
   if (flightController?.active) {
-    flightController.update(dt, elapsed, frameInput, camera, audio, () => {
-      hud.showToast('Golden Sky Ring! Stamina refilled & +15 XP!');
-      renderAllHud();
-    });
+    flightController.update(
+      dt,
+      elapsed,
+      frameInput,
+      camera,
+      audio,
+      () => {
+        hud.showToast('Golden Sky Ring! Stamina refilled & +15 XP!');
+        renderAllHud();
+      },
+      () => {
+        hud.showToast('Landed gracefully on Broodisle!');
+        renderAllHud();
+      }
+    );
   } else {
     player.update(dt, elapsed, frameInput, allColliders, camera, audio);
     flightController?.updateRingsOnly(dt, elapsed);
