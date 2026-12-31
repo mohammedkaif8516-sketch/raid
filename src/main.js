@@ -709,6 +709,34 @@ function handleWorldInteraction(node, owner) {
     return;
   }
 
+  if (node.type === 'grotto_trade') {
+    if (!store.consumeItem('sunberry', 2)) {
+      hud.showToast('Tidewater Market needs 2 Sunberries for this trade!');
+      return;
+    }
+    store.addItem('tide_pearl', 1);
+    store.addItem('frostberry', 1);
+    audio.playPickup();
+    store.save();
+    hud.showToast('🫧 Traded 2 Sunberries for +1 Tide Pearl & +1 Frostberry!');
+    renderAllHud();
+    return;
+  }
+
+  if (node.type === 'lumina_trade') {
+    if (!store.consumeItem('moonshroom', 2)) {
+      hud.showToast('Lumina Apothecary needs 2 Moonshrooms for this trade!');
+      return;
+    }
+    store.addItem('starlight_shard', 1);
+    store.addItem('honey_apple', 1);
+    audio.playPickup();
+    store.save();
+    hud.showToast('💎 Traded 2 Moonshrooms for +1 Starlight Shard & +1 Honey Apple!');
+    renderAllHud();
+    return;
+  }
+
   if (node.type === 'signpost' || node.type === 'waystone') {
     audio.playUiClick();
     hud.showToast(node.message);
@@ -941,6 +969,8 @@ function findNearestContextAction() {
     { owner: village, list: village.interactables || [] },
     { owner: worldInteractables, list: worldInteractables?.interactables || [] },
     { owner: landmarksWorld?.starlightCave, list: landmarksWorld?.starlightCave?.interactables || [] },
+    { owner: landmarksWorld?.starlightVillage, list: landmarksWorld?.starlightVillage?.interactables || [] },
+    { owner: landmarksWorld?.waterfallCave, list: landmarksWorld?.waterfallCave?.interactables || [] },
     { owner: storyWorld, list: storyWorld?.interactables || [] }
   ];
   let closestNode = null;

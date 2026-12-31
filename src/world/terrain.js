@@ -100,6 +100,13 @@ export function getTerrainHeight(x, z) {
   const pondDist = Math.hypot(x - WORLD.pondCenter.x, z - WORLD.pondCenter.z);
   h = THREE.MathUtils.lerp(h, -1.35, 1 - smoothstep(WORLD.pondRadius * 0.45, WORLD.pondRadius * 1.15, pondDist));
 
+  // Carve flat floor for Cascade Grotto / Tidewater Village floor behind Cascade Waterfalls
+  if (x <= -73.0 && x >= -99.5 && z >= 14.0 && z <= 34.0) {
+    const blendX = Math.min(1, Math.max(0, (-73.0 - x) / 2.2));
+    const targetH = 0.88;
+    h = h * (1 - blendX) + targetH * blendX;
+  }
+
   return h;
 }
 

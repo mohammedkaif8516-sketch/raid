@@ -4,6 +4,8 @@ import { WORLD } from '../config.js';
 import { FLOATING_PLATFORMS } from '../data/landmarks.js';
 import { getTerrainHeight } from './terrain.js';
 import { createStarlightCave } from './starlightCave.js';
+import { createWaterfallCave } from './waterfallCave.js';
+import { createStarlightVillage } from './starlightVillage.js';
 
 export function createIslandLandmarks(preset, initialMonolithsLit = [false, false, false]) {
   const group = new THREE.Group();
@@ -11,10 +13,12 @@ export function createIslandLandmarks(preset, initialMonolithsLit = [false, fals
   const disposables = [];
   const shadows = preset.shadowsEnabled;
 
-  // Integrate the full 30-meter multi-room Starlight Cave seamlessly
+  // Integrate the full 30-meter multi-room Starlight Cave + Lumina Hollow village
   const starlightCave = createStarlightCave(preset, initialMonolithsLit);
-  group.add(starlightCave.group);
-  colliders.push(...starlightCave.colliders);
+  const starlightVillage = createStarlightVillage(preset);
+  const waterfallCave = createWaterfallCave(preset);
+  group.add(starlightCave.group, starlightVillage.group, waterfallCave.group);
+  colliders.push(...starlightCave.colliders, ...starlightVillage.colliders, ...waterfallCave.colliders);
 
   // Shared warm storybook materials (balanced, low-glare emissives)
   const matRock = new THREE.MeshStandardMaterial({ color: '#8c8a84', roughness: 0.94, flatShading: true });
@@ -101,16 +105,48 @@ export function createIslandLandmarks(preset, initialMonolithsLit = [false, fals
     fallGroup.add(r, cap);
   }
 
+  // Upper stepped cascade tier, foaming white-water crest & glowing Grotto entrance behind the falls
+  const fallUpper = new THREE.Mesh(fallSheetGeo, matWaterfall);
+  fallUpper.position.set(-79.2, 10.6, 23.6);
+  fallUpper.scale.set(0.92, 0.55, 1);
+  fallUpper.rotation.y = 1.12;
+  fallUpper.rotation.x = -0.22;
+  const foamCrest = new THREE.Mesh(new THREE.BoxGeometry(6.2, 0.55, 1.1), matFoam);
+  foamCrest.position.set(-77.4, 11.4, 22.8);
+  foamCrest.rotation.y = 1.08;
+  const ledgeRock = new THREE.Mesh(rockGeo, matRock);
+  ledgeRock.position.set(-78.0, 6.2, 23.4);
+  ledgeRock.scale.set(3.2, 1.1, 4.4);
+  const grottoGlowMat = new THREE.MeshBasicMaterial({ color: '#9cf5ff', transparent: true, opacity: 0.35, side: THREE.DoubleSide });
+  const grottoBeacon = new THREE.Mesh(new THREE.RingGeometry(1.4, 2.0, 16), grottoGlowMat);
+  grottoBeacon.position.set(-73.4, 2.8, 24.0);
+  grottoBeacon.rotation.y = Math.PI * 0.5;
+  fallGroup.add(fallUpper, foamCrest, ledgeRock, grottoBeacon);
+  disposables.push(grottoGlowMat);
+
+  // Expanding plunge-pool water ripples
+  const wfRipples = [];
+  for (let i = 0; i < 4; i++) {
+    const rMat = new THREE.MeshBasicMaterial({ color: '#e6fcff', transparent: true, opacity: 0.5, side: THREE.DoubleSide });
+    const rip = new THREE.Mesh(new THREE.RingGeometry(0.6, 0.95, 18), rMat);
+    rip.rotation.x = -Math.PI / 2;
+    rip.position.set(-71.8, WORLD.waterLevel + 0.08, 23.8 + (i % 2) * 2.2);
+    rip.userData = { phase: i * 0.25 };
+    fallGroup.add(rip);
+    wfRipples.push(rip);
+    disposables.push(rMat);
+  }
+
   // Plunge pool mist puffs & soft daytime mist rainbow arc
   const fallMists = [];
-  const mistGeo = new THREE.IcosahedronGeometry(0.68, 0);
+  const mistGeo = new THREE.IcosahedronGeometry(0.75, 0);
   disposables.push(mistGeo);
-  for (let i = 0; i < 12; i++) {
+  for (let i = 0; i < 16; i++) {
     const m = new THREE.Mesh(mistGeo, matFoam);
     m.userData = {
-      bx: -73.6 + (i % 6) * 0.95,
-      bz: 21.4 + Math.floor(i / 6) * 4.2 + (i % 3) * 0.5,
-      phase: i * 0.62
+      bx: -73.8 + (i % 8) * 0.82,
+      bz: 20.6 + Math.floor(i / 8) * 4.4 + (i % 3) * 0.5,
+      phase: i * 0.52
     };
     fallGroup.add(m);
     fallMists.push(m);
@@ -624,6 +660,14 @@ export function createIslandLandmarks(preset, initialMonolithsLit = [false, fals
 
   function update(elapsed, nightFactor = 0, dt = 0.016) {
     starlightCave.update(elapsed, dt);
+    starlightVillage.update(elapsed);
+    waterfallCave.update(elapsed, dt);
+
+    for (const rip of wfRipples) {
+      const t = (elapsed * 0.48 + rip.userData.phase) % 1;
+      rip.scale.setScalar(0.7 + t * 3.8);
+      rip.material.opacity = (1 - t) * 0.52;
+    }
 
     // Waterfall shimmer, mist & daylight-only rainbow
     matWaterfall.emissiveIntensity = 0.24 + Math.sin(elapsed * 5.0) * 0.07;
@@ -704,8 +748,10 @@ export function createIslandLandmarks(preset, initialMonolithsLit = [false, fals
 
   function dispose() {
     starlightCave.dispose();
+    starlightVillage.dispose();
+    waterfallCave.dispose();
     for (const d of disposables) d.dispose();
   }
 
-  return { group, colliders, starlightCave, update, dispose };
+  return { group, colliders, starlightCave, starlightVillage, waterfallCave, update, dispose };
 }

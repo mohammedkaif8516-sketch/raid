@@ -15,6 +15,9 @@ export function getEggConditionMultiplier(egg, nest, nightFactor = 0) {
   if (nest?.id === 'nest_cave_starlight') {
     return { mul: el === 'shadow' || el === 'light' ? 2.0 : 1.5, label: 'Starlight Cavern 2x' };
   }
+  if (nest?.id === 'nest_waterfall_grotto') {
+    return { mul: el === 'water' || el === 'frost' ? 2.0 : 1.5, label: 'Tidewater Grotto 2x' };
+  }
   if ((el === 'fire' || el === 'earth') && kind === 'warmth') return { mul: 1.45, label: 'Ideal Warmth' };
   if ((el === 'water' || el === 'frost') && kind === 'water') return { mul: 1.55, label: 'Ideal Pond Mist' };
   if (el === 'shadow' && (kind === 'moonlight' || nightFactor > 0.45)) return { mul: 1.6, label: 'Ideal Moonlight' };

@@ -4,6 +4,7 @@ import { POND_EGG_TEMPLATE, STARTER_EGG_TEMPLATE } from '../data/dragons.js';
 import { BIOME_EGG_TEMPLATES } from '../data/landmarks.js';
 import { seedPhase7BiomeEggs } from '../systems/wildEggs.js';
 import { CAVE_NEST_WORLD } from '../world/starlightCave.js';
+import { WF_NEST_WORLD } from '../world/waterfallCave.js';
 import { ensureStoryState } from '../systems/progression.js';
 
 function clone(obj) {
@@ -22,7 +23,8 @@ export function createDefaultNests() {
     { id: 'nest_hearth', name: 'Hearth Nest', kind: 'warmth', x: WORLD.nestPosition.x, z: WORLD.nestPosition.z },
     { id: 'nest_pond', name: 'Pond Lily Nest', kind: 'water', x: WORLD.pondNestPosition.x, z: WORLD.pondNestPosition.z },
     { id: 'nest_sanctuary', name: 'Moonlit Arch Nest', kind: 'moonlight', x: WORLD.sanctuaryPosition.x, z: WORLD.sanctuaryPosition.z },
-    { id: 'nest_cave_starlight', name: 'Starlight Cavern Nest', kind: 'moonlight', x: CAVE_NEST_WORLD.x, z: CAVE_NEST_WORLD.z }
+    { id: 'nest_cave_starlight', name: 'Starlight Cavern Nest', kind: 'moonlight', x: CAVE_NEST_WORLD.x, z: CAVE_NEST_WORLD.z },
+    { id: 'nest_waterfall_grotto', name: 'Tidewater Grotto Nest', kind: 'water', x: WF_NEST_WORLD.x, z: WF_NEST_WORLD.z }
   ];
 }
 
@@ -186,6 +188,15 @@ class StateStore {
           kind: 'moonlight',
           x: CAVE_NEST_WORLD.x,
           z: CAVE_NEST_WORLD.z
+        });
+      }
+      if (!merged.world.nests.some((n) => n.id === 'nest_waterfall_grotto')) {
+        merged.world.nests.push({
+          id: 'nest_waterfall_grotto',
+          name: 'Tidewater Grotto Nest',
+          kind: 'water',
+          x: WF_NEST_WORLD.x,
+          z: WF_NEST_WORLD.z
         });
       }
       if (!merged.world.phase7EggsMigrated) {
