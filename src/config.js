@@ -19,6 +19,7 @@ export const GRAPHICS_PRESETS = {
     grassCount: 650,
     flowerCount: 90,
     butterflyCount: 8,
+    fireflyCount: 24,
     cloudCount: 7,
     treeLodDistance: 28,
     terrainSegments: 72,
@@ -35,6 +36,7 @@ export const GRAPHICS_PRESETS = {
     grassCount: 1600,
     flowerCount: 190,
     butterflyCount: 16,
+    fireflyCount: 40,
     cloudCount: 12,
     treeLodDistance: 44,
     terrainSegments: 104,
@@ -51,6 +53,7 @@ export const GRAPHICS_PRESETS = {
     grassCount: 3000,
     flowerCount: 320,
     butterflyCount: 24,
+    fireflyCount: 58,
     cloudCount: 16,
     treeLodDistance: 64,
     terrainSegments: 132,
@@ -70,7 +73,10 @@ export const WORLD = {
   nestPosition: { x: 4.8, z: 2.2 },
   eggSpawnPosition: { x: -12.5, z: -15.5 },
   pondCenter: { x: -11.5, z: 9.5 },
-  pondRadius: 8.5
+  pondRadius: 8.5,
+  pondNestPosition: { x: -4.2, z: 12.6 },
+  sanctuaryPosition: { x: 14.5, z: -9.5 },
+  pondEggSpawnPosition: { x: -18.2, z: 11.4 }
 };
 
 export const PLAYER = {
@@ -114,5 +120,35 @@ export const DRAGON = {
   bondGainFeed: 10,
   bondGainPet: 9,
   bondGainPlay: 13,
-  xpPerCareAction: 25
+  xpPerCareAction: 25,
+  trainXpGain: 45
+};
+
+export const FLIGHT = {
+  minSpeed: 5.5,
+  cruiseSpeed: 12.8,
+  boostSpeed: 21.5,
+  ascendSpeed: 7.4,
+  descendSpeed: 8.6,
+  glideSinkSpeed: 1.45,
+  takeoffImpulse: 5.4,
+  maxAltitude: 36,
+  minWaterClearance: 1.25,
+  staminaDrainPerSec: 22,
+  climbStaminaDrain: 9,
+  staminaRegenPerSec: 16,
+  camDistance: 10.6,
+  minCamDistance: 6.5,
+  maxCamDistance: 16.5,
+  camHeightOffset: 1.85
+};
+
+export const BREEDING = {
+  cooldownSeconds: 45,
+  mutationBaseChance: 0.14
+};
+
+export const NEST_BUILD_COST = {
+  driftwood: 2,
+  meadow_stone: 2
 };

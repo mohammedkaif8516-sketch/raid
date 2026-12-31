@@ -116,9 +116,48 @@ export const STARTER_EGG_TEMPLATE = {
   parents: []
 };
 
+export const POND_EGG_TEMPLATE = {
+  id: 'egg_pond_02',
+  name: 'Lagoon Pond Egg',
+  element: 'water',
+  location: 'pond',
+  progress: 0,
+  warmed: false,
+  hatched: false,
+  generation: 1,
+  genes: normalizeGenes({
+    paletteId: 'lagoon_teal',
+    wingStyle: 'feathered',
+    hornStyle: 'curved',
+    tailStyle: 'fin',
+    sizeId: 'sturdy',
+    mutation: null
+  }),
+  parents: []
+};
+
+const DRAGON_NAME_POOL = {
+  fire: ['Pip', 'Ember', 'Cinder', 'Sunny', 'Blaze'],
+  water: ['Marina', 'Ripple', 'Brook', 'Coral', 'Dew'],
+  earth: ['Moss', 'Pebble', 'Clover', 'Bramble', 'Fern'],
+  air: ['Zephyr', 'Breeze', 'Skylark', 'Cloud', 'Plume'],
+  frost: ['Flurry', 'Frosty', 'glimmer', 'Snowdrop', 'Chime'],
+  light: ['Aurora', 'Dawn', 'Lumen', 'Sol', 'Halo'],
+  shadow: ['Luna', 'Nova', 'Umbra', 'Starling', 'Velvet']
+};
+
+export function pickDragonName(element, usedNames = new Set(), count = 0) {
+  const pool = DRAGON_NAME_POOL[element] || DRAGON_NAME_POOL.fire;
+  for (const raw of pool) {
+    const clean = raw.charAt(0).toUpperCase() + raw.slice(1);
+    if (!usedNames.has(clean)) return clean;
+  }
+  return `Hatchling ${count + 1}`;
+}
+
 export function createDragonRecordFromEgg(egg, customName = 'Pip') {
   return {
-    id: `dragon_${Date.now().toString(36)}`,
+    id: `dragon_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
     name: customName,
     element: egg.element || 'fire',
     genes: normalizeGenes(egg.genes),
@@ -128,9 +167,12 @@ export function createDragonRecordFromEgg(egg, customName = 'Pip') {
     bond: 18,
     stamina: 100,
     resting: false,
-    temperament: 'Curious',
-    order: 'Follow', // 'Follow' | 'Guard' | 'Attack'
+    temperament: egg.temperamentHint || 'Curious',
+    order: 'Follow',
+    generation: egg.generation || 1,
     parents: egg.parents ? [...egg.parents] : [],
+    parentNames: egg.parentNames ? [...egg.parentNames] : [],
+    breedCooldown: 0,
     birthDay: 1,
     pos: { x: 4.8, z: 3.4 }
   };

@@ -15,6 +15,12 @@ export class InputManager {
     // One-shot action flags
     this.jumpQueued = false;
     this.interactQueued = false;
+    this.mountQueued = false;
+
+    // Continuous flight touch states
+    this.touchAscend = false;
+    this.touchDescend = false;
+    this.touchBoost = false;
 
     // Camera deltas accumulated per frame
     this.lookDeltaX = 0;
@@ -55,6 +61,9 @@ export class InputManager {
       if (code === 'KeyE' || code === 'KeyF') {
         this.interactQueued = true;
       }
+      if (code === 'KeyR') {
+        this.mountQueued = true;
+      }
     });
 
     window.addEventListener('keyup', (e) => {
@@ -65,6 +74,9 @@ export class InputManager {
       this.keys.clear();
       this.joyX = 0;
       this.joyZ = 0;
+      this.touchAscend = false;
+      this.touchDescend = false;
+      this.touchBoost = false;
       this.draggingPointerId = null;
     });
 
@@ -155,6 +167,26 @@ export class InputManager {
     this.interactQueued = true;
   }
 
+  triggerMountToggle() {
+    this._notifyGesture();
+    this.mountQueued = true;
+  }
+
+  setFlightAscend(active) {
+    this._notifyGesture();
+    this.touchAscend = Boolean(active);
+  }
+
+  setFlightDescend(active) {
+    this._notifyGesture();
+    this.touchDescend = Boolean(active);
+  }
+
+  setFlightBoost(active) {
+    this._notifyGesture();
+    this.touchBoost = Boolean(active);
+  }
+
   sample() {
     let kx = 0;
     let kz = 0;
@@ -175,12 +207,25 @@ export class InputManager {
     this.moveZ = mz;
     this.running = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || len > 0.88;
 
+    const ascend = this.keys.has('Space') || this.touchAscend;
+    const descend =
+      this.keys.has('KeyC') ||
+      this.keys.has('KeyQ') ||
+      this.keys.has('ControlLeft') ||
+      this.keys.has('ControlRight') ||
+      this.touchDescend;
+    const boost = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.touchBoost;
+
     const frame = {
       moveX: this.moveX,
       moveZ: this.moveZ,
       running: this.running,
       jump: this.jumpQueued,
       interact: this.interactQueued,
+      mountToggle: this.mountQueued,
+      ascend,
+      descend,
+      boost,
       lookDeltaX: this.lookDeltaX,
       lookDeltaY: this.lookDeltaY,
       zoomDelta: this.zoomDelta
@@ -188,6 +233,7 @@ export class InputManager {
 
     this.jumpQueued = false;
     this.interactQueued = false;
+    this.mountQueued = false;
     this.lookDeltaX = 0;
     this.lookDeltaY = 0;
     this.zoomDelta = 0;

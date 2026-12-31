@@ -1,20 +1,24 @@
-import { GRAPHICS_PRESETS } from '../config.js';
+// @broodisle-phase3
+import { GRAPHICS_PRESETS, LIMITS, NEST_BUILD_COST } from '../config.js';
 import { ELEMENTS, getGrowthStage, getNextGrowthStage } from '../data/dragons.js';
-import { COLOR_PALETTES, HORN_STYLES, WING_STYLES } from '../data/genes.js';
+import { COLOR_PALETTES, HORN_STYLES, RARE_MUTATIONS, SIZE_GENES, TAIL_STYLES, WING_STYLES } from '../data/genes.js';
+import { buildFamilyTree, previewOffspring } from '../systems/breeding.js';
+import { getEggConditionMultiplier } from '../entities/egg.js';
 
 const TUTORIAL_TEXT = [
   'Follow the golden light into the northwest meadow to find your first dragon egg.',
-  'Carry the warm egg back to the cozy Hearth Nest near your cottage.',
-  'Keep the egg warm in the Hearth Nest — tap Warm or use a Hearth Ember!',
-  'Your hatchling is here! Feed it a Sunberry, pet it, or play together.'
+  'Carry the warm egg back to a Nest near your cottage or pond.',
+  'Keep the egg cozy in the nest — tap Warm or use a Hearth Ember!',
+  'Your hatchling is here! Feed, pet, play, or train it to help it grow.',
+  'Find the blue Lagoon Pond Egg by the western pond, raise two Adults, and open Sanctuary to breed!'
 ];
 
 function formatTimeOfDay(t) {
   const hour24 = Math.floor(t * 24) % 24;
   if (hour24 >= 6 && hour24 < 11) return '🌅 Morning';
   if (hour24 >= 11 && hour24 < 17) return '☀️ Afternoon';
-  if (hour24 >= 17 && hour24 < 20) return '🌇 Golden Dusk';
-  return '🌙 Starlight';
+  if (hour24 >= 17 && hour24 < 20) return '🌇 Dusk';
+  return '✨ Night';
 }
 
 export class HudManager {
@@ -22,6 +26,11 @@ export class HudManager {
     this.root = root;
     this.cb = callbacks;
     this.settingsOpen = false;
+    this.sanctuaryOpen = false;
+    this.sanctuaryTab = 'breed'; // 'breed' | 'tree' | 'nests'
+    this.parentAId = null;
+    this.parentBId = null;
+    this.treeDragonId = null;
     this.tutorialDismissed = false;
     this.touchControlsVisible = callbacks.isTouchDevice;
     this.resetArmed = false;
@@ -38,8 +47,10 @@ export class HudManager {
           <div class="pill" id="hud-inv">🍒 0 · ✨ 0 · 🪵 0 · 🪨 0</div>
         </div>
         <div class="pill-group hud-interactive">
-          <button class="icon-btn" id="btn-mute" title="Toggle Audio">🔊 Sound</button>
-          <button class="icon-btn" id="btn-settings" title="Settings">⚙️ Settings</button>
+          <button class="icon-btn" id="btn-sanctuary" title="Breeding & Family Tree">🥚 Sanctuary</button>
+          <button class="icon-btn" id="btn-time-skip" title="Toggle Day / Fireflies Night">🌙 Night</button>
+          <button class="icon-btn" id="btn-mute" title="Toggle Audio">🔊</button>
+          <button class="icon-btn" id="btn-settings" title="Settings">⚙️</button>
         </div>
       </div>
 
@@ -56,10 +67,26 @@ export class HudManager {
         <span id="interact-label">Interact</span>
       </button>
 
+      <div class="flight-hud hud-interactive hidden" id="flight-hud">
+        <div class="flight-hud-top">
+          <span id="flight-mode">🪽 Soaring</span>
+          <span id="flight-alt">Alt 0m</span>
+        </div>
+        <div class="meter-row" style="margin-bottom:8px;">
+          <span>Stamina</span>
+          <div class="meter-track"><div class="meter-fill fill-stamina" id="flight-stamina-fill" style="width:100%"></div></div>
+          <span id="flight-stamina-val">100</span>
+        </div>
+        <button class="action-btn" id="btn-dismount-hud" style="width:100%;">⬇️ Land & Dismount (R)</button>
+      </div>
+
       <div class="bottom-dock">
-        <div id="companion-slot" class="hud-interactive"></div>
-        <div class="controls-hint">
-          WASD Move · Space Jump · Drag Orbit · Scroll Zoom · E Interact
+        <div class="left-dock-stack hud-interactive">
+          <div id="roster-slot" class="roster-strip"></div>
+          <div id="companion-slot"></div>
+        </div>
+        <div class="controls-hint" id="controls-hint">
+          WASD Move · Space Jump · Drag Orbit · Scroll Zoom · E Interact · R Ride · B Sanctuary
         </div>
       </div>
 
@@ -67,9 +94,32 @@ export class HudManager {
         <div class="joystick-zone" id="joy-zone">
           <div class="joystick-knob" id="joy-knob"></div>
         </div>
-        <div class="touch-actions">
+        <div class="touch-actions" id="touch-ground-actions">
           <button class="touch-circle accent" id="touch-act">Act</button>
           <button class="touch-circle" id="touch-jump">Jump</button>
+        </div>
+        <div class="touch-actions hidden" id="touch-flight-actions">
+          <div class="touch-flight-grid">
+            <button class="touch-circle flight-sm accent" id="touch-flight-up">Climb</button>
+            <button class="touch-circle flight-sm accent" id="touch-flight-boost">Boost</button>
+            <button class="touch-circle flight-sm" id="touch-flight-down">Dive</button>
+            <button class="touch-circle flight-sm" id="touch-flight-land">Land</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-backdrop hud-interactive hidden" id="sanctuary-modal">
+        <div class="modal-card modal-wide">
+          <div class="modal-header-row">
+            <h3 class="modal-title" style="margin:0;">🏛️ Brood Sanctuary</h3>
+            <button class="icon-btn" id="btn-close-sanctuary" style="min-height:34px; padding:4px 12px;">Close</button>
+          </div>
+          <div class="tab-row">
+            <button class="tab-btn active" data-tab="breed">💞 Breed & Preview</button>
+            <button class="tab-btn" data-tab="tree">🌿 Family Tree</button>
+            <button class="tab-btn" data-tab="nests">🪺 Nests</button>
+          </div>
+          <div id="sanctuary-body"></div>
         </div>
       </div>
 
@@ -105,18 +155,44 @@ export class HudManager {
     this.elDay = this.root.querySelector('#hud-day');
     this.elInv = this.root.querySelector('#hud-inv');
     this.elMute = this.root.querySelector('#btn-mute');
+    this.elTimeSkip = this.root.querySelector('#btn-time-skip');
     this.elTutorial = this.root.querySelector('#tutorial-banner');
     this.elTutorialText = this.root.querySelector('#tutorial-text');
     this.elPrompt = this.root.querySelector('#interact-prompt');
     this.elPromptLabel = this.root.querySelector('#interact-label');
+    this.elRoster = this.root.querySelector('#roster-slot');
     this.elCompanion = this.root.querySelector('#companion-slot');
     this.elToastStack = this.root.querySelector('#toast-stack');
     this.elSettings = this.root.querySelector('#settings-modal');
+    this.elSanctuary = this.root.querySelector('#sanctuary-modal');
+    this.elSanctuaryBody = this.root.querySelector('#sanctuary-body');
     this.elTouchLayer = this.root.querySelector('#touch-layer');
     this.elToggleTouch = this.root.querySelector('#btn-toggle-touch');
     this.elResetBtn = this.root.querySelector('#btn-reset-save');
+    this.elFlightHud = this.root.querySelector('#flight-hud');
+    this.elFlightMode = this.root.querySelector('#flight-mode');
+    this.elFlightAlt = this.root.querySelector('#flight-alt');
+    this.elFlightStaminaFill = this.root.querySelector('#flight-stamina-fill');
+    this.elFlightStaminaVal = this.root.querySelector('#flight-stamina-val');
+    this.elControlsHint = this.root.querySelector('#controls-hint');
+    this.elTouchGround = this.root.querySelector('#touch-ground-actions');
+    this.elTouchFlight = this.root.querySelector('#touch-flight-actions');
 
     this.elMute.addEventListener('click', () => this.cb.onToggleMute());
+    this.elTimeSkip.addEventListener('click', () => this.cb.onToggleDayNight());
+    this.root.querySelector('#btn-sanctuary').addEventListener('click', () => this.toggleSanctuary(true));
+    this.root.querySelector('#btn-close-sanctuary').addEventListener('click', () => this.toggleSanctuary(false));
+    this.elSanctuary.addEventListener('click', (e) => {
+      if (e.target === this.elSanctuary) this.toggleSanctuary(false);
+    });
+
+    this.root.querySelectorAll('[data-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.sanctuaryTab = btn.dataset.tab;
+        this.cb.onRequestRender();
+      });
+    });
+
     this.root.querySelector('#btn-settings').addEventListener('click', () => this.toggleSettings(true));
     this.root.querySelector('#btn-close-settings').addEventListener('click', () => this.toggleSettings(false));
     this.elSettings.addEventListener('click', (e) => {
@@ -131,6 +207,21 @@ export class HudManager {
     this.elPrompt.addEventListener('click', () => this.cb.onInteract());
     this.root.querySelector('#touch-act').addEventListener('click', () => this.cb.onInteract());
     this.root.querySelector('#touch-jump').addEventListener('click', () => this.cb.onJump());
+    this.root.querySelector('#btn-dismount-hud').addEventListener('click', () => this.cb.onToggleMount());
+    this.root.querySelector('#touch-flight-land').addEventListener('click', () => this.cb.onToggleMount());
+
+    const bindHold = (selector, setter) => {
+      const btn = this.root.querySelector(selector);
+      const down = (e) => { e.preventDefault(); e.stopPropagation(); setter(true); };
+      const up = (e) => { e.preventDefault(); setter(false); };
+      btn.addEventListener('pointerdown', down);
+      btn.addEventListener('pointerup', up);
+      btn.addEventListener('pointercancel', up);
+      btn.addEventListener('pointerleave', up);
+    };
+    bindHold('#touch-flight-up', (v) => this.cb.onFlightAscend?.(v));
+    bindHold('#touch-flight-down', (v) => this.cb.onFlightDescend?.(v));
+    bindHold('#touch-flight-boost', (v) => this.cb.onFlightBoost?.(v));
 
     this.root.querySelector('#preset-row').addEventListener('click', (e) => {
       const btn = e.target.closest('[data-preset]');
@@ -144,10 +235,7 @@ export class HudManager {
       this.elToggleTouch.textContent = `Touch Controls: ${this.touchControlsVisible ? 'Shown' : 'Hidden'}`;
     });
 
-    this.root.querySelector('#btn-save-now').addEventListener('click', () => {
-      this.cb.onSaveNow();
-    });
-
+    this.root.querySelector('#btn-save-now').addEventListener('click', () => this.cb.onSaveNow());
     this.elResetBtn.addEventListener('click', () => {
       if (!this.resetArmed) {
         this.resetArmed = true;
@@ -161,6 +249,7 @@ export class HudManager {
       this.resetArmed = false;
       this.elResetBtn.textContent = 'Reset Save';
       this.toggleSettings(false);
+      this.toggleSanctuary(false);
       this.tutorialDismissed = false;
       this.cb.onResetSave();
     });
@@ -174,10 +263,8 @@ export class HudManager {
 
     const updateStick = (clientX, clientY) => {
       const rect = zone.getBoundingClientRect();
-      const cx = rect.left + rect.width / 2;
-      const cy = rect.top + rect.height / 2;
-      let dx = clientX - cx;
-      let dy = clientY - cy;
+      let dx = clientX - (rect.left + rect.width / 2);
+      let dy = clientY - (rect.top + rect.height / 2);
       const dist = Math.hypot(dx, dy);
       if (dist > maxR) {
         dx = (dx / dist) * maxR;
@@ -193,20 +280,17 @@ export class HudManager {
       zone.setPointerCapture?.(e.pointerId);
       updateStick(e.clientX, e.clientY);
     });
-
     zone.addEventListener('pointermove', (e) => {
       if (e.pointerId !== activeId) return;
       e.stopPropagation();
       updateStick(e.clientX, e.clientY);
     });
-
     const release = (e) => {
       if (e.pointerId !== activeId) return;
       activeId = null;
       knob.style.transform = 'translate(0px, 0px)';
       this.cb.onJoystick(0, 0);
     };
-
     zone.addEventListener('pointerup', release);
     zone.addEventListener('pointercancel', release);
   }
@@ -216,14 +300,18 @@ export class HudManager {
     this.elSettings.classList.toggle('hidden', !open);
   }
 
+  toggleSanctuary(open) {
+    this.sanctuaryOpen = open;
+    this.elSanctuary.classList.toggle('hidden', !open);
+    if (open) this.cb.onRequestRender();
+  }
+
   showToast(message) {
     const el = document.createElement('div');
     el.className = 'toast';
     el.textContent = message;
     this.elToastStack.appendChild(el);
-    setTimeout(() => {
-      el.remove();
-    }, 3200);
+    setTimeout(() => el.remove(), 3400);
   }
 
   setInteractPrompt(label) {
@@ -235,19 +323,32 @@ export class HudManager {
     this.elPrompt.classList.remove('hidden');
   }
 
-  render(state) {
-    // Top status
+  render(state, flightInfo = null, nightFactor = 0) {
+    const isFlying = Boolean(flightInfo && flightInfo.active);
+    this.elFlightHud.classList.toggle('hidden', !isFlying);
+    this.elTouchGround.classList.toggle('hidden', isFlying);
+    this.elTouchFlight.classList.toggle('hidden', !isFlying);
+
+    if (isFlying) {
+      this.elFlightMode.textContent = `🪽 ${flightInfo.mode}`;
+      this.elFlightAlt.textContent = `Alt ${flightInfo.altitude}m`;
+      this.elFlightStaminaFill.style.width = `${flightInfo.stamina}%`;
+      this.elFlightStaminaVal.textContent = String(flightInfo.stamina);
+      this.elControlsHint.textContent = 'WASD Steer · Space Climb · C Descend · Shift Boost · Drag Look · R Land';
+    } else {
+      this.elControlsHint.textContent = 'WASD Move · Space Jump · Drag Orbit · E Interact · R Ride · B Sanctuary';
+    }
+
     this.elDay.textContent = `Day ${state.world.day} · ${formatTimeOfDay(state.world.timeOfDay)}`;
+    this.elTimeSkip.textContent = nightFactor > 0.35 ? '☀️ Morning' : '✨ Night';
     const inv = state.player.inventory;
     this.elInv.textContent = `🍒 ${inv.sunberry || 0} · ✨ ${inv.warm_ember || 0} · 🪵 ${inv.driftwood || 0} · 🪨 ${inv.meadow_stone || 0}`;
-    this.elMute.textContent = state.settings.muted ? '🔇 Muted' : '🔊 Sound';
+    this.elMute.textContent = state.settings.muted ? '🔇' : '🔊';
 
-    // Settings active preset highlight
     this.root.querySelectorAll('[data-preset]').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.preset === state.settings.graphics);
     });
 
-    // Gentle tutorial banner
     if (!this.tutorialDismissed && state.tutorialStep < TUTORIAL_TEXT.length) {
       this.elTutorialText.textContent = TUTORIAL_TEXT[state.tutorialStep];
       this.elTutorial.classList.remove('hidden');
@@ -255,23 +356,47 @@ export class HudManager {
       this.elTutorial.classList.add('hidden');
     }
 
-    // Companion slot: either active dragon card OR warming egg card
-    const dragon = state.dragons[0];
-    const egg = state.eggs[0];
+    // Roster strip when owning 1+ dragons
+    if (state.dragons.length > 0) {
+      this.elRoster.innerHTML = state.dragons
+        .map((d) => {
+          const active = d.id === state.selectedDragonId || (!state.selectedDragonId && d === state.dragons[0]);
+          const pal = COLOR_PALETTES[d.genes.paletteId]?.primary || '#eb744c';
+          return `<button class="roster-chip ${active ? 'active' : ''}" data-select-dragon="${d.id}">
+            <span class="swatch-dot" style="background:${pal}"></span>${d.name}
+          </button>`;
+        })
+        .join('');
+      this.elRoster.querySelectorAll('[data-select-dragon]').forEach((btn) => {
+        btn.addEventListener('click', () => this.cb.onSelectDragon(btn.dataset.selectDragon));
+      });
+    } else {
+      this.elRoster.innerHTML = '';
+    }
 
-    if (dragon) {
-      this._renderDragonCard(dragon, inv);
-    } else if (egg && !egg.hatched && egg.location === 'nest') {
-      this._renderEggCard(egg, inv);
+    // Companion card: active incubating egg if no dragon yet, or selected dragon + mini egg pill
+    const activeDragon = state.dragons.find((d) => d.id === state.selectedDragonId) || state.dragons[0] || null;
+    const nestingEggs = state.eggs.filter((e) => !e.hatched && e.location === 'nest');
+
+    if (activeDragon) {
+      this._renderDragonCard(activeDragon, inv, isFlying, nestingEggs, state.world.nests, nightFactor);
+    } else if (nestingEggs.length > 0) {
+      this._renderEggCard(nestingEggs[0], inv, state.world.nests, nightFactor);
     } else {
       this.elCompanion.innerHTML = '';
     }
+
+    if (this.sanctuaryOpen) {
+      this._renderSanctuary(state, nightFactor);
+    }
   }
 
-  _renderEggCard(egg, inv) {
+  _renderEggCard(egg, inv, nests, nightFactor) {
     const pct = Math.round(egg.progress * 100);
     const embers = inv.warm_ember || 0;
     const elem = ELEMENTS[egg.element] || ELEMENTS.fire;
+    const nest = nests.find((n) => n.id === (egg.nestId || 'nest_hearth'));
+    const cond = getEggConditionMultiplier(egg, nest, nightFactor);
 
     this.elCompanion.innerHTML = `
       <div class="companion-card">
@@ -279,35 +404,51 @@ export class HudManager {
           <div class="card-title">🥚 ${egg.name}</div>
           <span class="stage-pill">${elem.name}</span>
         </div>
-        <div class="card-meta">Warming gently in the Hearth Nest...</div>
+        <div class="card-meta">${nest?.name || 'Hearth Nest'} · ${cond.label}</div>
         <div class="meter-row">
-          <span>Warmth</span>
+          <span>Hatch</span>
           <div class="meter-track"><div class="meter-fill fill-warm" style="width:${pct}%"></div></div>
           <span>${pct}%</span>
         </div>
         <div class="action-grid">
           <button class="action-btn primary" id="btn-warm-egg">🔥 Warm Gently</button>
-          <button class="action-btn" id="btn-use-ember" ${embers < 1 ? 'disabled' : ''}>
-            ✨ Ember (${embers})
-          </button>
+          <button class="action-btn" id="btn-use-ember" ${embers < 1 ? 'disabled' : ''}>✨ Ember (${embers})</button>
         </div>
       </div>
     `;
 
-    this.elCompanion.querySelector('#btn-warm-egg')?.addEventListener('click', () => this.cb.onWarmEgg(false));
-    this.elCompanion.querySelector('#btn-use-ember')?.addEventListener('click', () => this.cb.onWarmEgg(true));
+    this.elCompanion.querySelector('#btn-warm-egg')?.addEventListener('click', () => this.cb.onWarmEgg(egg.id, false));
+    this.elCompanion.querySelector('#btn-use-ember')?.addEventListener('click', () => this.cb.onWarmEgg(egg.id, true));
   }
 
-  _renderDragonCard(dragon, inv) {
+  _renderDragonCard(dragon, inv, isFlying, nestingEggs, nests, nightFactor) {
     const stage = getGrowthStage(dragon.xp);
     const nextStage = getNextGrowthStage(dragon.xp);
     const elem = ELEMENTS[dragon.element] || ELEMENTS.fire;
     const pal = COLOR_PALETTES[dragon.genes.paletteId]?.name || 'Warm';
     const wings = WING_STYLES[dragon.genes.wingStyle]?.name || 'Leaf';
     const horns = HORN_STYLES[dragon.genes.hornStyle]?.name || 'Nubs';
+    const mut = dragon.genes.mutation ? ` · ⭐ ${RARE_MUTATIONS[dragon.genes.mutation]?.name}` : '';
     const berries = inv.sunberry || 0;
-
     const xpLabel = nextStage ? `${dragon.xp}/${nextStage.minXp} XP` : 'Max Stage';
+    const rideLabel = isFlying
+      ? `⬇️ Dismount ${dragon.name} (R)`
+      : stage.canRide
+      ? `🪽 Ride ${dragon.name} (R)`
+      : `🔒 Ride at Adult (${dragon.xp}/260 XP)`;
+
+    let eggStrip = '';
+    if (nestingEggs.length > 0) {
+      const e0 = nestingEggs[0];
+      const nest = nests.find((n) => n.id === e0.nestId);
+      const cond = getEggConditionMultiplier(e0, nest, nightFactor);
+      eggStrip = `
+        <div class="mini-egg-strip">
+          <span>🥚 ${e0.name} (${Math.round(e0.progress * 100)}% · ${cond.label})</span>
+          <button class="order-toggle" id="btn-mini-warm">Warm</button>
+        </div>
+      `;
+    }
 
     this.elCompanion.innerHTML = `
       <div class="companion-card">
@@ -315,9 +456,7 @@ export class HudManager {
           <div class="card-title">🐉 ${dragon.name}</div>
           <span class="stage-pill">${stage.name} · ${xpLabel}</span>
         </div>
-        <div class="card-meta">
-          ${elem.name} · ${dragon.temperament} · ${pal}, ${wings}, ${horns}
-        </div>
+        <div class="card-meta">${elem.name} · ${dragon.temperament} · ${pal}, ${wings}, ${horns}${mut}</div>
         <div class="meter-row">
           <span>Hunger</span>
           <div class="meter-track"><div class="meter-fill fill-hunger" style="width:${Math.round(dragon.hunger)}%"></div></div>
@@ -334,26 +473,206 @@ export class HudManager {
           <span>${Math.round(dragon.bond)}</span>
         </div>
         <div class="action-grid">
-          <button class="action-btn primary" id="btn-feed" ${berries < 1 ? 'disabled' : ''}>
-            🍒 Feed (${berries})
-          </button>
-          <button class="action-btn" id="btn-pet">💛 Pet</button>
-          <button class="action-btn" id="btn-play">✨ Play</button>
-          <button class="action-btn" id="btn-sleep">${dragon.resting ? '☀️ Wake' : '💤 Rest'}</button>
+          <button class="action-btn primary" id="btn-feed" ${berries < 1 || isFlying ? 'disabled' : ''}>🍒 Feed (${berries})</button>
+          <button class="action-btn" id="btn-pet" ${isFlying ? 'disabled' : ''}>💛 Pet</button>
+          <button class="action-btn" id="btn-play" ${isFlying ? 'disabled' : ''}>✨ Play</button>
+          <button class="action-btn" id="btn-train" ${isFlying ? 'disabled' : ''}>🎯 Train</button>
+        </div>
+        <div class="ride-btn-row">
+          <button class="action-btn ride-btn-full" id="btn-ride" ${!stage.canRide && !isFlying ? 'disabled' : ''}>${rideLabel}</button>
         </div>
         <div class="order-row">
-          <span>Order: ${dragon.order}</span>
-          <button class="order-toggle" id="btn-order">
-            Switch to ${dragon.order === 'Follow' ? 'Guard Nest' : 'Follow Me'}
-          </button>
+          <button class="order-toggle" id="btn-sleep" ${isFlying ? 'disabled' : ''}>${dragon.resting ? '☀️ Wake' : '💤 Rest'}</button>
+          <button class="order-toggle" id="btn-order" ${isFlying ? 'disabled' : ''}>Order: ${dragon.order}</button>
         </div>
+        ${eggStrip}
       </div>
     `;
 
     this.elCompanion.querySelector('#btn-feed')?.addEventListener('click', () => this.cb.onDragonAction('eat'));
     this.elCompanion.querySelector('#btn-pet')?.addEventListener('click', () => this.cb.onDragonAction('pet'));
     this.elCompanion.querySelector('#btn-play')?.addEventListener('click', () => this.cb.onDragonAction('play'));
+    this.elCompanion.querySelector('#btn-train')?.addEventListener('click', () => this.cb.onDragonAction('train'));
+    this.elCompanion.querySelector('#btn-ride')?.addEventListener('click', () => this.cb.onToggleMount());
     this.elCompanion.querySelector('#btn-sleep')?.addEventListener('click', () => this.cb.onDragonAction('toggleSleep'));
     this.elCompanion.querySelector('#btn-order')?.addEventListener('click', () => this.cb.onToggleOrder());
+    if (nestingEggs.length > 0) {
+      this.elCompanion.querySelector('#btn-mini-warm')?.addEventListener('click', () => this.cb.onWarmEgg(nestingEggs[0].id, false));
+    }
+  }
+
+  _renderSanctuary(state, nightFactor) {
+    this.root.querySelectorAll('[data-tab]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.tab === this.sanctuaryTab);
+    });
+
+    const dragons = state.dragons;
+    if (this.sanctuaryTab === 'breed') {
+      if (dragons.length < 2) {
+        this.elSanctuaryBody.innerHTML = `
+          <div class="empty-note">
+            Hatch at least <strong>2 dragons</strong> and train them to <strong>Adult (260 XP)</strong> to breed!<br/>
+            Tip: Look for the blue <strong>Lagoon Pond Egg</strong> shimmering on the western pond shore.
+          </div>
+        `;
+        return;
+      }
+
+      if (!this.parentAId || !dragons.some((d) => d.id === this.parentAId)) this.parentAId = dragons[0].id;
+      if (!this.parentBId || !dragons.some((d) => d.id === this.parentBId) || this.parentBId === this.parentAId) {
+        this.parentBId = (dragons.find((d) => d.id !== this.parentAId) || dragons[0]).id;
+      }
+
+      const pA = dragons.find((d) => d.id === this.parentAId);
+      const pB = dragons.find((d) => d.id === this.parentBId);
+      const preview = previewOffspring(pA, pB, dragons);
+
+      const occupiedNests = new Set(state.eggs.filter((e) => !e.hatched && e.location === 'nest').map((e) => e.nestId));
+      const freeNest = state.world.nests.find((n) => !occupiedNests.has(n.id));
+      const atDragonCap = dragons.length + state.eggs.filter((e) => !e.hatched).length >= LIMITS.maxDragons;
+
+      const makeOptions = (selectedId) =>
+        dragons
+          .map((d) => {
+            const st = getGrowthStage(d.xp).name;
+            const el = ELEMENTS[d.element]?.name || d.element;
+            return `<option value="${d.id}" ${d.id === selectedId ? 'selected' : ''}>${d.name} (${el} · ${st} · Gen ${d.generation || 1})</option>`;
+          })
+          .join('');
+
+      const renderChips = (list, limit = 3) =>
+        list
+          .slice(0, limit)
+          .map(
+            (item) => `<span class="trait-chip">
+              ${item.color ? `<span class="swatch-dot" style="background:${item.color}"></span>` : ''}
+              ${item.name} <strong>${item.pct}%</strong>
+            </span>`
+          )
+          .join('');
+
+      let statusBanner = '';
+      if (!preview.valid) {
+        statusBanner = `<div class="warn-box">⚠️ ${preview.reason}</div>`;
+      } else if (!freeNest) {
+        statusBanner = `<div class="warn-box">🪺 All nests are occupied! Hatch an egg or build a new nest in the Nests tab.</div>`;
+      } else if (atDragonCap) {
+        statusBanner = `<div class="warn-box">🐉 Island dragon cap (${LIMITS.maxDragons}) reached (editable in src/config.js).</div>`;
+      } else {
+        statusBanner = `<div class="ok-box">✨ Compatible pair! Egg will be placed in <strong>${freeNest.name}</strong>.</div>`;
+      }
+
+      this.elSanctuaryBody.innerHTML = `
+        <div class="breed-selectors">
+          <div>
+            <label class="setting-label">Parent 1</label>
+            <select id="sel-parent-a" class="warm-select">${makeOptions(this.parentAId)}</select>
+          </div>
+          <div>
+            <label class="setting-label">Parent 2</label>
+            <select id="sel-parent-b" class="warm-select">${makeOptions(this.parentBId)}</select>
+          </div>
+        </div>
+        ${statusBanner}
+        <div class="preview-card">
+          <div class="preview-title">Likely Offspring Preview</div>
+          <div class="preview-row"><span>Element</span><div class="chip-wrap">${renderChips(preview.elements)}</div></div>
+          <div class="preview-row"><span>Colors</span><div class="chip-wrap">${renderChips(preview.palettes)}</div></div>
+          <div class="preview-row"><span>Wings</span><div class="chip-wrap">${renderChips(preview.wings, 2)}</div></div>
+          <div class="preview-row"><span>Horns</span><div class="chip-wrap">${renderChips(preview.horns, 2)}</div></div>
+          <div class="preview-row"><span>Tail & Size</span><div class="chip-wrap">${renderChips(preview.tails, 2)} ${renderChips(preview.sizes, 2)}</div></div>
+          <div class="preview-row"><span>Rare Mutation</span><div class="chip-wrap"><span class="trait-chip">⭐ ${preview.mutationPct}% chance (Speckles / Golden Crest / Iridescent)</span></div></div>
+        </div>
+        <button class="action-btn primary" id="btn-confirm-breed" style="width:100%; margin-top:10px;" ${!preview.valid || !freeNest || atDragonCap ? 'disabled' : ''}>
+          💞 Breed Pair & Lay Egg
+        </button>
+      `;
+
+      this.elSanctuaryBody.querySelector('#sel-parent-a')?.addEventListener('change', (e) => {
+        this.parentAId = e.target.value;
+        this._renderSanctuary(state, nightFactor);
+      });
+      this.elSanctuaryBody.querySelector('#sel-parent-b')?.addEventListener('change', (e) => {
+        this.parentBId = e.target.value;
+        this._renderSanctuary(state, nightFactor);
+      });
+      this.elSanctuaryBody.querySelector('#btn-confirm-breed')?.addEventListener('click', () => {
+        if (freeNest) this.cb.onBreedPair(this.parentAId, this.parentBId, freeNest.id);
+      });
+    } else if (this.sanctuaryTab === 'tree') {
+      if (!dragons.length) {
+        this.elSanctuaryBody.innerHTML = '<div class="empty-note">Hatch your first dragon to begin your island family tree!</div>';
+        return;
+      }
+      if (!this.treeDragonId || !dragons.some((d) => d.id === this.treeDragonId)) {
+        this.treeDragonId = state.selectedDragonId || dragons[0].id;
+      }
+      const focus = dragons.find((d) => d.id === this.treeDragonId) || dragons[0];
+      const tree = buildFamilyTree(focus, dragons);
+
+      const nodeCard = (d, label) => {
+        if (!d) return `<div class="tree-node muted"><small>${label}</small><div>Wild Origin</div></div>`;
+        const pal = d.genes ? COLOR_PALETTES[d.genes.paletteId]?.primary : '#c9b79c';
+        const el = ELEMENTS[d.element]?.name || 'Wild';
+        return `<div class="tree-node">
+          <small>${label}</small>
+          <div><span class="swatch-dot" style="background:${pal}"></span><strong>${d.name}</strong></div>
+          <div class="tree-sub">${el}${d.genes?.mutation ? ' · ⭐' : ''}</div>
+        </div>`;
+      };
+
+      const gpList = [...(tree.grandparents[0] || []), ...(tree.grandparents[1] || [])];
+      this.elSanctuaryBody.innerHTML = `
+        <div style="margin-bottom:10px;">
+          <label class="setting-label">Inspect Lineage</label>
+          <select id="sel-tree-dragon" class="warm-select">
+            ${dragons.map((d) => `<option value="${d.id}" ${d.id === focus.id ? 'selected' : ''}>${d.name} (Gen ${d.generation || 1})</option>`).join('')}
+          </select>
+        </div>
+        <div class="tree-grid">
+          <div class="tree-row">${gpList.length ? gpList.map((g) => nodeCard(g, 'Grandparent')).join('') : '<div class="tree-node muted">No known grandparents</div>'}</div>
+          <div class="tree-row">${tree.parents.length ? tree.parents.map((p, i) => nodeCard(p, `Parent ${i + 1}`)).join('') : nodeCard(null, 'Origin')}</div>
+          <div class="tree-row">${nodeCard(focus, `Selected · Gen ${focus.generation || 1}`)}</div>
+          <div class="tree-row">${tree.children.length ? tree.children.map((c) => nodeCard(c, 'Offspring')).join('') : '<div class="tree-node muted">No offspring yet</div>'}</div>
+        </div>
+      `;
+
+      this.elSanctuaryBody.querySelector('#sel-tree-dragon')?.addEventListener('change', (e) => {
+        this.treeDragonId = e.target.value;
+        this._renderSanctuary(state, nightFactor);
+      });
+    } else if (this.sanctuaryTab === 'nests') {
+      const inv = state.player.inventory;
+      const canAfford =
+        (inv.driftwood || 0) >= NEST_BUILD_COST.driftwood &&
+        (inv.meadow_stone || 0) >= NEST_BUILD_COST.meadow_stone;
+      const canBuildMore = state.world.nests.length < LIMITS.maxNests;
+
+      const listHtml = state.world.nests
+        .map((n) => {
+          const egg = state.eggs.find((e) => !e.hatched && e.location === 'nest' && e.nestId === n.id);
+          const status = egg ? `🥚 ${egg.name} (${Math.round(egg.progress * 100)}%)` : 'Empty & Ready';
+          return `<div class="nest-row">
+            <div><strong>${n.name}</strong> <span class="stage-pill">${n.kind}</span></div>
+            <div class="tree-sub">${status}</div>
+          </div>`;
+        })
+        .join('');
+
+      this.elSanctuaryBody.innerHTML = `
+        <div class="nest-list">${listHtml}</div>
+        <div class="empty-note" style="margin-top:10px;">
+          Nests: <strong>${state.world.nests.length}/${LIMITS.maxNests}</strong> ·
+          Build Cost: 🪵 ${NEST_BUILD_COST.driftwood} Driftwood + 🪨 ${NEST_BUILD_COST.meadow_stone} Stone
+        </div>
+        <div class="action-grid" style="margin-top:8px;">
+          <button class="action-btn primary" id="btn-build-warmth" ${!canAfford || !canBuildMore ? 'disabled' : ''}>+ Warmth Nest</button>
+          <button class="action-btn" id="btn-build-moon" ${!canAfford || !canBuildMore ? 'disabled' : ''}>+ Moonlight Nest</button>
+        </div>
+      `;
+
+      this.elSanctuaryBody.querySelector('#btn-build-warmth')?.addEventListener('click', () => this.cb.onBuildNest('warmth'));
+      this.elSanctuaryBody.querySelector('#btn-build-moon')?.addEventListener('click', () => this.cb.onBuildNest('moonlight'));
+    }
   }
 }

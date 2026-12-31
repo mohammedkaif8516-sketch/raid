@@ -211,4 +211,29 @@ export class AudioEngine {
   playBounce() {
     this._tone(300, 620, 0.14, 'sine', 0.16, 0);
   }
+
+  setFlightWind(intensity = 0) {
+    if (!this.windGain || !this.ctx) return;
+    const target = 0.06 + Math.max(0, Math.min(1, intensity)) * 0.16;
+    this.windGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.18);
+  }
+
+  playWingFlap() {
+    this._tone(135, 72, 0.18, 'triangle', 0.14, 0);
+    this._tone(195, 110, 0.15, 'sine', 0.08, 0.03);
+  }
+
+  playTakeoff() {
+    this._tone(210, 420, 0.24, 'triangle', 0.2, 0);
+    this._tone(320, 640, 0.28, 'sine', 0.16, 0.09);
+  }
+
+  playLanding() {
+    this._tone(240, 115, 0.18, 'triangle', 0.18, 0);
+  }
+
+  playSkyRing() {
+    this._tone(587.33, 880, 0.18, 'sine', 0.18, 0);
+    this._tone(880, 1174.66, 0.28, 'triangle', 0.18, 0.08);
+  }
 }
