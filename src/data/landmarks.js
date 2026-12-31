@@ -72,7 +72,7 @@ export const LANDMARKS = [
     icon: '🔮',
     color: '#8872c4',
     element: 'shadow',
-    description: 'A serene stone cavern lit by humming amethyst starlight crystals.'
+    description: 'A deep 3-room crystal cavern with a subterranean moonpool, glowing fungi, and an inner starlight sanctuary.'
   },
   {
     id: 'windswept_cliffs',
@@ -198,7 +198,7 @@ export const BIOME_EGG_TEMPLATES = [
     name: 'Starlight Cave Egg',
     element: 'shadow',
     location: 'cave',
-    spawnPos: { x: 56, z: 56 },
+    spawnPos: { x: 71.84, y: 3.66, z: 71.84 },
     progress: 0,
     warmed: false,
     hatched: false,

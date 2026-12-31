@@ -254,7 +254,7 @@ export function createEnvironment(scene, preset) {
     if (Math.hypot(x - WORLD.sanctuaryPosition.x, z - WORLD.sanctuaryPosition.z) < 6.6) continue;
     if (Math.hypot(x - 68, z + 74) < 36) continue; // Keep Ember Volcano clear
     if (Math.hypot(x + 8, z + 94) < 28) continue; // Frostcrown Peak uses snow pines
-    if (Math.hypot(x - 56, z - 56) < 14) continue; // Starlight Caves entrance
+    if (Math.hypot(x - 64, z - 64) < 25) continue; // Deep Starlight Cave hillside & entrance
     if (z > 74 && Math.abs(x - 4) < 42) continue; // Beach uses palm trees
     if (isInPond(x, z) || Math.hypot(x - WORLD.pondCenter.x, z - WORLD.pondCenter.z) < WORLD.pondRadius + 2.4) continue;
     if (getPathFactor(x, z) > 0.14) continue;
@@ -354,7 +354,7 @@ export function createEnvironment(scene, preset) {
     const z = Math.sin(a) * r;
     const y = getTerrainHeight(x, z);
     if (y < WORLD.waterLevel + 0.8 || y > 8.0 || getPathFactor(x, z) > 0.34) continue;
-    if (Math.hypot(x, z + 3.5) < 5.0 || Math.hypot(x - 68, z + 74) < 35) continue;
+    if (Math.hypot(x, z + 3.5) < 5.0 || Math.hypot(x - 68, z + 74) < 35 || Math.hypot(x - 65, z - 65) < 20) continue;
 
     dummy.position.set(x, y - 0.04, z);
     dummy.rotation.set(0, rand() * Math.PI * 2, 0);

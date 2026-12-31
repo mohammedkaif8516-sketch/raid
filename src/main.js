@@ -515,8 +515,9 @@ function handleFastTravel(landmarkId) {
     ty = plat.y + 0.3;
   } else if (lm.id === 'ember_volcano') { tx = 68; tz = -61; }
   else if (lm.id === 'cascade_waterfalls') { tx = -60; tz = 26; }
+  else if (lm.id === 'crystal_caves') { tx = 51.5; tz = 51.5; }
 
-  player.setPosition(tx, tz, Math.PI, ty);
+  player.setPosition(tx, tz, lm.id === 'crystal_caves' ? Math.PI / 4 : Math.PI, ty);
   let idx = 0;
   for (const dEnt of dragonEntities.values()) {
     if (dEnt.record.order === 'Follow' && !dEnt.record.injured) {
@@ -888,9 +889,9 @@ function animate(now) {
   checkLandmarkDiscoveries();
 
   terrain.update(elapsed);
-  landmarksWorld.update(elapsed);
   environment.update(elapsed, dt, s.world.timeOfDay, camera, s.world.weather, player.pos, currentBiomeId);
   const nightFactor = environment.getNightFactor();
+  landmarksWorld.update(elapsed, nightFactor);
   village.update(elapsed, dt, nightFactor);
   player.setNightLantern(nightFactor);
 

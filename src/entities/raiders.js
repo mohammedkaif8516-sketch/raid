@@ -1,4 +1,4 @@
-// @broodisle-phase5
+// @broodisle-phase5b
 import * as THREE from 'three';
 import { COMBAT, WORLD } from '../config.js';
 import { ELEMENTS } from '../data/dragons.js';
@@ -20,7 +20,7 @@ export class RaiderEntity {
     this.escapePos = escapePos.clone();
     this.yaw = 0;
 
-    this.state = 'approach'; // 'approach' | 'flee_with_egg' | 'retreat_puff' | 'done'
+    this.state = 'approach';
     this.carryingEggId = null;
     this.attackCooldown = 0;
     this.hitFlash = 0;
@@ -34,13 +34,14 @@ export class RaiderEntity {
 
   _buildModel(shadowsEnabled) {
     const root = new THREE.Group();
-    const s = this.spec.isLeader ? 1.38 : 1.0;
+    const s = this.spec.isLeader ? 1.42 : 1.0;
 
-    const matBody = new THREE.MeshStandardMaterial({ color: this.spec.color, roughness: 0.8, flatShading: true });
-    const matAccent = new THREE.MeshStandardMaterial({ color: this.spec.accent, roughness: 0.65, flatShading: true });
-    const matSkin = new THREE.MeshStandardMaterial({ color: '#f2c6a0', roughness: 0.78, flatShading: true });
+    const matBody = new THREE.MeshStandardMaterial({ color: this.spec.color, roughness: 0.78, flatShading: true });
+    const matAccent = new THREE.MeshStandardMaterial({ color: this.spec.accent, roughness: 0.58, flatShading: true });
+    const matSkin = new THREE.MeshStandardMaterial({ color: '#f2c6a0', roughness: 0.76, flatShading: true });
     const matWood = new THREE.MeshStandardMaterial({ color: '#825737', roughness: 0.9, flatShading: true });
-    const matDark = new THREE.MeshStandardMaterial({ color: '#2b2522', roughness: 0.45 });
+    const matDark = new THREE.MeshStandardMaterial({ color: '#2b2522', roughness: 0.48 });
+    const matShirt = new THREE.MeshStandardMaterial({ color: '#f2e8d5', roughness: 0.85, flatShading: true });
     const matSail = new THREE.MeshStandardMaterial({ color: '#f7ead0', roughness: 0.85, side: THREE.DoubleSide });
     this.bodyMat = matBody;
 
@@ -48,53 +49,81 @@ export class RaiderEntity {
     this.pivot.scale.setScalar(s);
     root.add(this.pivot);
 
-    // Chunky cartoon torso
-    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.42, 0.86, 7), matBody);
+    // Layered pirate tunic, vest & buckled belt
+    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.43, 0.88, 8), matBody);
     torso.position.y = 0.88;
     torso.castShadow = shadowsEnabled;
-    this.pivot.add(torso);
+    const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.41, 0.42, 0.14, 8), matDark);
+    belt.position.y = 0.64;
+    const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.14, 0.12), matAccent);
+    buckle.position.set(0, 0.64, 0.38);
+    const scarf = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.4, 0.18, 8), matAccent);
+    scarf.position.y = 1.24;
+    this.pivot.add(torso, belt, buckle, scarf);
 
-    // Head + comical bandit mask / hat
+    // Expressive cartoon head, bandit mask & nose
     const head = new THREE.Mesh(new THREE.IcosahedronGeometry(0.34, 1), matSkin);
-    head.position.y = 1.54;
+    head.position.y = 1.56;
     head.castShadow = shadowsEnabled;
-    this.pivot.add(head);
+    const mask = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.14, 0.26), matDark);
+    mask.position.set(0, 1.58, 0.22);
+    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.07, 5, 4), matSkin);
+    nose.position.set(0, 1.52, 0.36);
+    this.pivot.add(head, mask, nose);
 
-    const mask = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.14, 0.24), matDark);
-    mask.position.set(0, 1.56, 0.22);
-    this.pivot.add(mask);
+    // Articulated arms
+    const armGeo = new THREE.CapsuleGeometry(0.095, 0.34, 4, 5);
+    this.leftArm = new THREE.Mesh(armGeo, matShirt);
+    this.leftArm.position.set(-0.44, 1.0, 0);
+    this.rightArm = new THREE.Mesh(armGeo, matShirt);
+    this.rightArm.position.set(0.44, 1.0, 0);
+    this.pivot.add(this.leftArm, this.rightArm);
 
     if (this.spec.isLeader) {
-      // Captain Brine's oversized tricorn hat & golden epaulets
-      const hat = new THREE.Mesh(new THREE.ConeGeometry(0.56, 0.42, 3), matDark);
-      hat.position.set(0, 1.92, 0);
+      // Captain Brine: tricorn hat, fluffy beard, coat tails & golden spyglass
+      const hat = new THREE.Mesh(new THREE.ConeGeometry(0.58, 0.44, 3), matDark);
+      hat.position.set(0, 1.94, 0);
       hat.rotation.y = Math.PI / 6;
-      const trim = new THREE.Mesh(new THREE.TorusGeometry(0.38, 0.055, 5, 10), matAccent);
+      const trim = new THREE.Mesh(new THREE.TorusGeometry(0.39, 0.055, 5, 10), matAccent);
       trim.rotation.x = Math.PI / 2;
-      trim.position.y = 1.74;
+      trim.position.y = 1.76;
+      const beard = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.36, 6), matDark);
+      beard.rotation.x = Math.PI;
+      beard.position.set(0, 1.32, 0.26);
+      const coatTail = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.56, 0.12), matBody);
+      coatTail.position.set(0, 0.56, -0.34);
+      const spyglass = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.08, 0.56, 6), matAccent);
+      spyglass.rotation.x = Math.PI / 2;
+      spyglass.position.set(0.44, 1.04, 0.36);
       const padL = new THREE.Mesh(new THREE.SphereGeometry(0.18, 6, 5), matAccent);
       padL.position.set(-0.46, 1.24, 0);
       const padR = padL.clone();
       padR.position.x = 0.46;
-      this.pivot.add(hat, trim, padL, padR);
+      this.pivot.add(hat, trim, beard, coatTail, spyglass, padL, padR);
     } else if (this.typeId === 'net_runner') {
-      // Bandana + oversized cartoon egg net
       const cap = new THREE.Mesh(new THREE.SphereGeometry(0.36, 8, 6, 0, Math.PI * 2, 0, Math.PI * 0.55), matAccent);
-      cap.position.y = 1.58;
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.04, 1.45, 5), matWood);
-      pole.position.set(0.44, 1.35, 0.35);
+      cap.position.y = 1.6;
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.04, 1.5, 5), matWood);
+      pole.position.set(0.44, 1.38, 0.38);
       pole.rotation.x = 0.5;
-      const hoop = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.04, 5, 10), matAccent);
-      hoop.position.set(0.44, 1.92, 0.72);
-      this.pivot.add(cap, pole, hoop);
+      const hoop = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.04, 5, 10), matAccent);
+      hoop.position.set(0.44, 1.96, 0.76);
+      const netBag = new THREE.Mesh(
+        new THREE.ConeGeometry(0.32, 0.52, 7),
+        new THREE.MeshBasicMaterial({ color: '#fff3d6', wireframe: true })
+      );
+      netBag.position.set(0.44, 1.96, 1.02);
+      netBag.rotation.x = Math.PI / 2;
+      this.pivot.add(cap, pole, hoop, netBag);
     } else {
-      // Goofy bucket helmet
-      const helmet = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.38, 0.32, 8), matAccent);
-      helmet.position.y = 1.82;
-      this.pivot.add(helmet);
+      const helmet = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.39, 0.34, 8), matAccent);
+      helmet.position.y = 1.84;
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(0.37, 0.04, 5, 10), matDark);
+      rim.rotation.x = Math.PI / 2;
+      rim.position.y = 1.72;
+      this.pivot.add(helmet, rim);
     }
 
-    // Little boots
     const legGeo = new THREE.CapsuleGeometry(0.11, 0.28, 4, 5);
     this.leftLeg = new THREE.Mesh(legGeo, matDark);
     this.leftLeg.position.set(-0.17, 0.32, 0);
@@ -102,35 +131,49 @@ export class RaiderEntity {
     this.rightLeg.position.set(0.17, 0.32, 0);
     this.pivot.add(this.leftLeg, this.rightLeg);
 
-    // Sea skiff hull (visible while crossing water)
+    // Detailed Wooden Sea Skiff with side rails, rowing oars & white water wake
     if (this.spec.domain === 'sea') {
       this.skiff = new THREE.Group();
-      const hull = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.42, 2.35), matWood);
+      const hull = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.44, 2.45), matWood);
       hull.position.y = 0.16;
-      const prow = new THREE.Mesh(new THREE.ConeGeometry(0.68, 0.85, 4), matWood);
+      const prow = new THREE.Mesh(new THREE.ConeGeometry(0.72, 0.92, 4), matWood);
       prow.rotation.x = Math.PI / 2;
       prow.rotation.y = Math.PI / 4;
-      prow.position.set(0, 0.18, 1.48);
-      this.skiff.add(hull, prow);
+      prow.position.set(0, 0.18, 1.56);
+      const miniMast = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 1.6, 5), matWood);
+      miniMast.position.set(0, 0.95, -0.85);
+      const pennant = new THREE.Mesh(new THREE.PlaneGeometry(0.75, 0.34), matAccent);
+      pennant.position.set(0.38, 1.55, -0.85);
+      const wake = new THREE.Mesh(
+        new THREE.RingGeometry(0.95, 1.45, 12),
+        new THREE.MeshBasicMaterial({ color: '#e6fbff', transparent: true, opacity: 0.42, side: THREE.DoubleSide })
+      );
+      wake.rotation.x = -Math.PI / 2;
+      wake.position.set(0, 0.04, -0.2);
+      this.skiff.add(hull, prow, miniMast, pennant, wake);
       this.pivot.add(this.skiff);
     }
 
-    // Aerial patchwork kite-glider for Sky Gliders
+    // Overhauled Patchwork Sky Glider with swept wings & spinning tail propeller
     if (this.spec.domain === 'air') {
       this.glider = new THREE.Group();
-      this.glider.position.y = 2.25;
-      const wing = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.08, 1.25), matSail);
-      wing.rotation.x = 0.12;
-      const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.62, 0.1, 0.36), matAccent);
+      this.glider.position.y = 2.28;
+      const wing = new THREE.Mesh(new THREE.BoxGeometry(2.9, 0.08, 1.3), matSail);
+      wing.rotation.x = 0.1;
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.94, 0.1, 0.38), matAccent);
       stripe.position.y = 0.02;
+      const tailBoom = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 1.4, 5), matWood);
+      tailBoom.rotation.x = Math.PI / 2;
+      tailBoom.position.set(0, -0.05, -0.9);
+      this.gliderProp = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.1, 0.04), matWood);
+      this.gliderProp.position.set(0, -0.05, -1.62);
       const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 1.9, 5), matWood);
       bar.rotation.z = Math.PI / 2;
       bar.position.y = -0.35;
-      this.glider.add(wing, stripe, bar);
+      this.glider.add(wing, stripe, tailBoom, this.gliderProp, bar);
       this.pivot.add(this.glider);
     }
 
-    // Visual egg sack shown while carrying a stolen egg
     this.stolenEggMesh = new THREE.Mesh(
       new THREE.SphereGeometry(0.36, 10, 8),
       new THREE.MeshStandardMaterial({ color: '#ffe5a3', emissive: '#f09d46', emissiveIntensity: 0.45, flatShading: true })
@@ -140,14 +183,13 @@ export class RaiderEntity {
     this.stolenEggMesh.visible = false;
     this.pivot.add(this.stolenEggMesh);
 
-    // Cartoon HP bar above head (soft green/amber)
     const barBg = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.1, 0.14),
+      new THREE.PlaneGeometry(1.12, 0.15),
       new THREE.MeshBasicMaterial({ color: '#3b2b20', side: THREE.DoubleSide })
     );
-    barBg.position.y = this.spec.domain === 'air' ? 3.05 : 2.45;
+    barBg.position.y = this.spec.domain === 'air' ? 3.1 : 2.52;
     this.hpFill = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.02, 0.09),
+      new THREE.PlaneGeometry(1.04, 0.095),
       new THREE.MeshBasicMaterial({ color: '#ff926b', side: THREE.DoubleSide })
     );
     this.hpFill.position.z = 0.01;
@@ -155,9 +197,8 @@ export class RaiderEntity {
     this.hpBar = barBg;
     this.pivot.add(barBg);
 
-    // Dizzy stars shown during cartoon retreat
     this.dizzyGroup = new THREE.Group();
-    this.dizzyGroup.position.y = 2.15;
+    this.dizzyGroup.position.y = 2.18;
     this.dizzyGroup.visible = false;
     const starGeo = new THREE.OctahedronGeometry(0.14, 0);
     const starMat = new THREE.MeshBasicMaterial({ color: '#ffe066' });
@@ -185,14 +226,14 @@ export class RaiderEntity {
 
     const ratio = Math.max(0.001, this.hp / this.maxHp);
     this.hpFill.scale.x = ratio;
-    this.hpFill.position.x = -(1 - ratio) * 0.51;
+    this.hpFill.position.x = -(1 - ratio) * 0.52;
 
     if (this.hp <= 0) {
       this.state = 'retreat_puff';
       this.retreatTimer = 0.85;
       this.dizzyGroup.visible = true;
       this.hpBar.visible = false;
-      return true; // Defeated (retreats in cartoon puff)
+      return true;
     }
     return false;
   }
@@ -206,21 +247,15 @@ export class RaiderEntity {
   update(dt, elapsed, camera, targetPos) {
     if (this.state === 'done') return;
 
-    // Billboard HP bar gently toward camera
-    if (camera && this.hpBar.visible) {
-      this.hpBar.lookAt(camera.position);
-    }
+    if (camera && this.hpBar.visible) this.hpBar.lookAt(camera.position);
 
     if (this.hitFlash > 0) {
       this.hitFlash = Math.max(0, this.hitFlash - dt);
       const bounce = 1 + Math.sin((this.hitFlash / 0.25) * Math.PI) * 0.22;
-      this.pivot.scale.set(
-        (this.spec.isLeader ? 1.38 : 1.0) * bounce,
-        (this.spec.isLeader ? 1.38 : 1.0) / Math.sqrt(bounce),
-        (this.spec.isLeader ? 1.38 : 1.0) * bounce
-      );
+      const base = this.spec.isLeader ? 1.42 : 1.0;
+      this.pivot.scale.set(base * bounce, base / Math.sqrt(bounce), base * bounce);
       this.bodyMat.emissive.set(this.hitFlash > 0 ? '#ffd166' : '#000000');
-      this.bodyMat.emissiveIntensity = this.hitFlash > 0 ? 0.55 : 0;
+      this.bodyMat.emissiveIntensity = this.hitFlash > 0 ? 0.5 : 0;
     }
 
     if (this.slowTimer > 0) this.slowTimer = Math.max(0, this.slowTimer - dt);
@@ -231,7 +266,7 @@ export class RaiderEntity {
       this.dizzyGroup.rotation.y = elapsed * 8;
       this.pivot.rotation.y += dt * 11;
       const shrink = Math.max(0.01, this.retreatTimer / 0.85);
-      this.pivot.scale.setScalar((this.spec.isLeader ? 1.38 : 1.0) * shrink);
+      this.pivot.scale.setScalar((this.spec.isLeader ? 1.42 : 1.0) * shrink);
       this.pos.y += dt * 2.2;
       this.group.position.copy(this.pos);
       if (this.retreatTimer <= 0) {
@@ -261,13 +296,13 @@ export class RaiderEntity {
 
     const groundY = getTerrainHeight(this.pos.x, this.pos.z);
     if (this.spec.domain === 'air') {
-      // Swoop lower near nests/village to grab eggs, soar higher while traveling
       const hoverH = dist < 6 ? 1.4 : 4.2 + Math.sin(elapsed * 2.4 + this.walkCycle) * 0.65;
       const targetY = Math.max(WORLD.waterLevel + 1.5, groundY) + hoverH;
       this.pos.y = THREE.MathUtils.lerp(this.pos.y, targetY, Math.min(1, dt * 5));
-      if (this.glider) {
-        this.glider.rotation.z = Math.sin(elapsed * 3.5 + this.walkCycle) * 0.14;
-      }
+      if (this.glider) this.glider.rotation.z = Math.sin(elapsed * 3.5 + this.walkCycle) * 0.14;
+      if (this.gliderProp) this.gliderProp.rotation.z = elapsed * 18;
+      this.leftArm.rotation.x = -2.4;
+      this.rightArm.rotation.x = -2.4;
     } else {
       const onWater = groundY < WORLD.waterLevel + 0.05;
       if (this.skiff) this.skiff.visible = onWater;
@@ -277,6 +312,8 @@ export class RaiderEntity {
       const sw = onWater ? 0 : Math.sin(this.walkCycle) * 0.62;
       this.leftLeg.rotation.x = sw;
       this.rightLeg.rotation.x = -sw;
+      this.leftArm.rotation.x = -sw * 0.65;
+      this.rightArm.rotation.x = sw * 0.65;
     }
 
     this.group.position.copy(this.pos);
@@ -297,52 +334,97 @@ export class DefenseAndFxManager {
     this.projectiles = [];
     this.puffs = [];
 
-    this._buildRaiderCoveRaft();
+    this._buildRaiderCoveOutpost();
   }
 
-  _buildRaiderCoveRaft() {
+  // Overhauled Raider Cove Pirate Outpost Raft (watchtower, sail canopy, barrels, crates, lantern & cage)
+  _buildRaiderCoveOutpost() {
     const camp = new THREE.Group();
     camp.position.set(RAIDER_COVE_CAMP.x, WORLD.waterLevel + 0.24, RAIDER_COVE_CAMP.z);
 
-    const matWood = new THREE.MeshStandardMaterial({ color: '#825737', roughness: 0.9, flatShading: true });
-    const matBanner = new THREE.MeshStandardMaterial({ color: '#d95d4c', roughness: 0.75, side: THREE.DoubleSide });
-    const matRope = new THREE.MeshStandardMaterial({ color: '#e5c687', roughness: 0.9 });
+    const matWood = new THREE.MeshStandardMaterial({ color: '#7d5234', roughness: 0.9, flatShading: true });
+    const matWoodLight = new THREE.MeshStandardMaterial({ color: '#ab7c52', roughness: 0.88, flatShading: true });
+    const matBanner = new THREE.MeshStandardMaterial({ color: '#d45848', roughness: 0.75, side: THREE.DoubleSide });
+    const matSail = new THREE.MeshStandardMaterial({ color: '#f5e7cc', roughness: 0.86, side: THREE.DoubleSide });
+    const matRope = new THREE.MeshStandardMaterial({ color: '#e0bf80', roughness: 0.9 });
+    const matIron = new THREE.MeshStandardMaterial({ color: '#3b3c42', roughness: 0.65, metalness: 0.35 });
+    const matGlow = new THREE.MeshStandardMaterial({ color: '#ffe08a', emissive: '#f29a3c', emissiveIntensity: 0.85 });
 
-    const deck = new THREE.Mesh(new THREE.BoxGeometry(9.2, 0.55, 8.2), matWood);
+    // Multi-log buoyant raft deck + floating pontoon barrels underneath
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(10.4, 0.56, 9.2), matWood);
     deck.receiveShadow = true;
     camp.add(deck);
+    for (const bx of [-4.6, 0, 4.6]) {
+      const pontoon = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 9.4, 7), matWoodLight);
+      pontoon.rotation.x = Math.PI / 2;
+      pontoon.position.set(bx, -0.25, 0);
+      camp.add(pontoon);
+    }
 
-    // Corner bollards & pirate pennant mast
-    for (const [bx, bz] of [[-4.1, -3.6], [4.1, -3.6], [-4.1, 3.6], [4.1, 3.6]]) {
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 1.35, 6), matWood);
-      post.position.set(bx, 0.75, bz);
+    // Corner bollards & rope railings
+    for (const [bx, bz] of [[-4.7, -4.1], [4.7, -4.1], [-4.7, 4.1], [4.7, 4.1]]) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 1.45, 6), matWood);
+      post.position.set(bx, 0.8, bz);
       camp.add(post);
     }
 
-    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 5.4, 6), matWood);
-    mast.position.set(-2.6, 2.8, -2.2);
-    const flag = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 1.15), matBanner);
-    flag.position.set(-1.3, 4.9, -2.2);
-    const cageBase = new THREE.Mesh(new THREE.CylinderGeometry(1.45, 1.55, 0.26, 8), matRope);
-    cageBase.position.set(0, 0.4, 0);
+    // Pirate watchtower mast with crow's nest & crimson banner
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 6.2, 6), matWood);
+    mast.position.set(-3.1, 3.2, -2.5);
+    const crowsNest = new THREE.Mesh(new THREE.CylinderGeometry(0.88, 0.72, 0.8, 8), matWoodLight);
+    crowsNest.position.set(-3.1, 4.6, -2.5);
+    const flag = new THREE.Mesh(new THREE.PlaneGeometry(2.9, 1.25), matBanner);
+    flag.position.set(-1.6, 5.75, -2.5);
+    camp.add(mast, crowsNest, flag);
 
-    // Glowing stolen egg marker inside Raider Cove (only visible when an egg is stolen!)
+    // Shaded canvas supply canopy + stacked barrels & crates
+    const canopy = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.12, 2.8), matSail);
+    canopy.position.set(2.8, 2.55, -2.4);
+    canopy.rotation.z = -0.14;
+    for (const [cx, cz] of [[1.3, -3.5], [4.3, -3.5], [1.3, -1.2], [4.3, -1.2]]) {
+      const p = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 2.4, 5), matWood);
+      p.position.set(cx, 1.3, cz);
+      camp.add(p);
+    }
+    const crate1 = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.9, 1.0), matWoodLight);
+    crate1.position.set(2.6, 0.72, -2.3);
+    const barrel1 = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.95, 8), matWood);
+    barrel1.position.set(3.7, 0.74, -2.0);
+    const campLantern = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 0), matGlow);
+    campLantern.position.set(1.3, 2.2, -1.2);
+    camp.add(canopy, crate1, barrel1, campLantern);
+
+    // Woven egg holding dais & cartoon bamboo cage bars (shown when holding a stolen egg)
+    const cageBase = new THREE.Mesh(new THREE.CylinderGeometry(1.55, 1.7, 0.28, 10), matRope);
+    cageBase.position.set(0, 0.42, 0.4);
+    camp.add(cageBase);
+
     this.coveEggVisual = new THREE.Group();
+    this.coveEggVisual.position.set(0, 0, 0.4);
     const eggShell = new THREE.Mesh(
       new THREE.SphereGeometry(0.46, 10, 8),
-      new THREE.MeshStandardMaterial({ color: '#ffe6a3', emissive: '#ff9642', emissiveIntensity: 0.65, flatShading: true })
+      new THREE.MeshStandardMaterial({ color: '#ffe6a3', emissive: '#f5923d', emissiveIntensity: 0.55, flatShading: true })
     );
     eggShell.scale.set(0.86, 1.18, 0.86);
-    eggShell.position.y = 0.85;
+    eggShell.position.y = 0.92;
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.85, 5), matIron);
+      bar.position.set(Math.cos(a) * 1.15, 1.25, Math.sin(a) * 1.15);
+      this.coveEggVisual.add(bar);
+    }
+    const cageTop = new THREE.Mesh(new THREE.TorusGeometry(1.15, 0.08, 6, 12), matIron);
+    cageTop.rotation.x = Math.PI / 2;
+    cageTop.position.y = 2.15;
     const beacon = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.35, 1.1, 14, 10, 1, true),
-      new THREE.MeshBasicMaterial({ color: '#ff8a65', transparent: true, opacity: 0.26, side: THREE.DoubleSide, depthWrite: false })
+      new THREE.CylinderGeometry(0.32, 1.05, 14, 10, 1, true),
+      new THREE.MeshBasicMaterial({ color: '#ff8a65', transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false })
     );
-    beacon.position.y = 7.2;
-    this.coveEggVisual.add(eggShell, beacon);
+    beacon.position.y = 7.4;
+    this.coveEggVisual.add(eggShell, cageTop, beacon);
     this.coveEggVisual.visible = false;
 
-    camp.add(mast, flag, cageBase, this.coveEggVisual);
+    camp.add(this.coveEggVisual);
     this.campGroup = camp;
     this.group.add(camp);
   }
@@ -351,15 +433,20 @@ export class DefenseAndFxManager {
     if (this.coveEggVisual) this.coveEggVisual.visible = visible;
   }
 
+  // Overhauled Sunstone Towers (masonry, balcony, astrolabe rings) & Meadow Palisade Walls (crest banner & torch)
   syncDefenses(defenses) {
-    const matStone = new THREE.MeshStandardMaterial({ color: '#9ea3a6', roughness: 0.9, flatShading: true });
-    const matWood = new THREE.MeshStandardMaterial({ color: '#8f623e', roughness: 0.9, flatShading: true });
+    const matStone = new THREE.MeshStandardMaterial({ color: '#9ca1a6', roughness: 0.9, flatShading: true });
+    const matStoneDark = new THREE.MeshStandardMaterial({ color: '#7b8085', roughness: 0.92, flatShading: true });
+    const matWood = new THREE.MeshStandardMaterial({ color: '#875b39', roughness: 0.9, flatShading: true });
+    const matWoodLight = new THREE.MeshStandardMaterial({ color: '#b58457', roughness: 0.88, flatShading: true });
     const matRoof = new THREE.MeshStandardMaterial({ color: '#d46848', roughness: 0.84, flatShading: true });
+    const matGold = new THREE.MeshStandardMaterial({ color: '#f0c25b', roughness: 0.45, metalness: 0.28, flatShading: true });
+    const matBanner = new THREE.MeshStandardMaterial({ color: '#3b8c8c', roughness: 0.8, side: THREE.DoubleSide });
     const matCrystal = new THREE.MeshStandardMaterial({
-      color: '#ffe07d',
-      emissive: '#f5a638',
-      emissiveIntensity: 0.95,
-      roughness: 0.3,
+      color: '#ffe48f',
+      emissive: '#f09f35',
+      emissiveIntensity: 0.85,
+      roughness: 0.28,
       flatShading: true
     });
 
@@ -369,23 +456,36 @@ export class DefenseAndFxManager {
       const g = new THREE.Group();
       g.position.set(t.x, y, t.z);
 
-      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.25, 3.2, 7), matStone);
-      base.position.y = 1.6;
-      base.castShadow = this.shadowsEnabled;
-      base.receiveShadow = true;
-      const deck = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.15, 0.38, 7), matWood);
-      deck.position.y = 3.25;
-      const roof = new THREE.Mesh(new THREE.ConeGeometry(1.48, 1.25, 7), matRoof);
-      roof.position.y = 4.9;
-      roof.castShadow = this.shadowsEnabled;
-      const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.45, 0), matCrystal);
-      crystal.position.y = 3.95;
+      const plinth = new THREE.Mesh(new THREE.CylinderGeometry(1.38, 1.56, 0.55, 8), matStoneDark);
+      plinth.position.y = 0.26;
+      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.96, 1.24, 3.1, 8), matStone);
+      shaft.position.y = 1.95;
+      shaft.castShadow = this.shadowsEnabled;
+      shaft.receiveShadow = true;
 
-      g.add(base, deck, roof, crystal);
-      g.userData = { crystal, fireCooldown: 0 };
+      const balcony = new THREE.Mesh(new THREE.CylinderGeometry(1.48, 1.22, 0.42, 8), matWood);
+      balcony.position.y = 3.55;
+      for (let p = 0; p < 4; p++) {
+        const a = (p / 4) * Math.PI * 2 + Math.PI / 4;
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.1, 1.35, 5), matWood);
+        post.position.set(Math.cos(a) * 1.18, 4.35, Math.sin(a) * 1.18);
+        g.add(post);
+      }
+
+      const roof = new THREE.Mesh(new THREE.ConeGeometry(1.68, 1.35, 8), matRoof);
+      roof.position.y = 5.55;
+      roof.castShadow = this.shadowsEnabled;
+
+      const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.46, 0), matCrystal);
+      crystal.position.y = 4.3;
+      const astroRing = new THREE.Mesh(new THREE.TorusGeometry(0.74, 0.055, 5, 16), matGold);
+      astroRing.position.y = 4.3;
+
+      g.add(plinth, shaft, balcony, roof, crystal, astroRing);
+      g.userData = { crystal, astroRing, fireCooldown: 0 };
       this.group.add(g);
       this.towerVisuals.set(t.id, g);
-      this.colliders.push({ x: t.x, z: t.z, r: 1.25 });
+      this.colliders.push({ x: t.x, z: t.z, r: 1.32 });
     }
 
     for (const w of defenses.walls || []) {
@@ -395,63 +495,101 @@ export class DefenseAndFxManager {
       g.position.set(w.x, y, w.z);
       g.rotation.y = w.rotY || 0;
 
-      const stoneBase = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.95, 0.72), matStone);
-      stoneBase.position.y = 0.45;
+      const stoneBase = new THREE.Mesh(new THREE.BoxGeometry(4.0, 0.92, 0.78), matStone);
+      stoneBase.position.y = 0.44;
       stoneBase.castShadow = this.shadowsEnabled;
       stoneBase.receiveShadow = true;
-      g.add(stoneBase);
+      const crossRail = new THREE.Mesh(new THREE.BoxGeometry(3.85, 0.16, 0.22), matWoodLight);
+      crossRail.position.set(0, 1.48, 0.26);
+      const shieldCrest = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.85, 0.14), matBanner);
+      shieldCrest.position.set(0, 1.32, 0.36);
+      g.add(stoneBase, crossRail, shieldCrest);
 
       for (let i = -2; i <= 2; i++) {
-        const stake = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 1.85, 5), matWood);
-        stake.position.set(i * 0.72, 1.15, 0);
-        stake.castShadow = this.shadowsEnabled;
-        g.add(stake);
+        const log = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.21, 1.85, 6), matWood);
+        log.position.set(i * 0.75, 1.18, 0);
+        log.castShadow = this.shadowsEnabled;
+        const tip = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.34, 6), matWoodLight);
+        tip.position.set(i * 0.75, 2.26, 0);
+        g.add(log, tip);
       }
+
+      // Corner wall torch for cozy evening perimeter visibility
+      const wallTorch = new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 0), matCrystal);
+      wallTorch.position.set(1.55, 2.48, 0.12);
+      g.add(wallTorch);
+
       this.group.add(g);
       this.wallVisuals.set(w.id, g);
-      this.colliders.push({ x: w.x, z: w.z, r: 1.15 });
+      this.colliders.push({ x: w.x, z: w.z, r: 1.18 });
     }
   }
 
+  // Multi-layered cartoon elemental burst (expanding shock ring + popping comic stars, zero gore)
   spawnElementalBurst(origin, elementId, radius = 4.5) {
     const elem = ELEMENTS[elementId] || ELEMENTS.fire;
     const ring = new THREE.Mesh(
-      new THREE.TorusGeometry(0.55, 0.14, 6, 16),
+      new THREE.TorusGeometry(0.55, 0.15, 6, 18),
       new THREE.MeshBasicMaterial({ color: elem.accent, transparent: true, opacity: 0.85 })
     );
     ring.rotation.x = Math.PI / 2;
     ring.position.set(origin.x, origin.y + 0.8, origin.z);
     this.group.add(ring);
-    this.puffs.push({ mesh: ring, life: 0.55, maxLife: 0.55, maxScale: radius * 1.35, rise: 0.6 });
+    this.puffs.push({ mesh: ring, life: 0.56, maxLife: 0.56, maxScale: radius * 1.32, rise: 0.55, vel: null });
+
+    const starGeo = new THREE.OctahedronGeometry(0.22, 0);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const st = new THREE.Mesh(
+        starGeo,
+        new THREE.MeshBasicMaterial({ color: i % 2 === 0 ? elem.accent : elem.color, transparent: true, opacity: 0.9 })
+      );
+      st.position.set(origin.x, origin.y + 1.0, origin.z);
+      this.group.add(st);
+      this.puffs.push({
+        mesh: st,
+        life: 0.5,
+        maxLife: 0.5,
+        maxScale: 0.9,
+        rise: 0,
+        vel: new THREE.Vector3(Math.cos(a) * 4.2, 2.4 + (i % 2) * 1.1, Math.sin(a) * 4.2)
+      });
+    }
   }
 
   spawnCartoonBolt(fromPos, targetRaider, elementId, damage, slowSec = 0) {
     const elem = ELEMENTS[elementId] || ELEMENTS.light;
-    const orb = new THREE.Mesh(
-      new THREE.IcosahedronGeometry(0.28, 0),
-      new THREE.MeshBasicMaterial({ color: elem.accent })
+    const boltGroup = new THREE.Group();
+    const core = new THREE.Mesh(new THREE.IcosahedronGeometry(0.28, 0), new THREE.MeshBasicMaterial({ color: elem.accent }));
+    const halo = new THREE.Mesh(
+      new THREE.IcosahedronGeometry(0.42, 0),
+      new THREE.MeshBasicMaterial({ color: elem.color, transparent: true, opacity: 0.45 })
     );
-    orb.position.copy(fromPos);
-    this.group.add(orb);
+    boltGroup.add(core, halo);
+    boltGroup.position.copy(fromPos);
+    this.group.add(boltGroup);
     this.projectiles.push({
-      mesh: orb,
+      mesh: boltGroup,
       pos: fromPos.clone(),
       target: targetRaider,
       elementId,
       damage,
       slowSec,
-      speed: 22.0,
+      speed: 23.0,
       life: 2.2
     });
   }
 
   update(dt, elapsed, raiders, defenses, audio, onRaiderDefeated) {
-    // Animate Sunstone Towers & auto-fire golden bolts at approaching raiders
     for (const t of defenses.towers || []) {
       const vis = this.towerVisuals.get(t.id);
       if (!vis) continue;
       vis.userData.crystal.rotation.y = elapsed * 2.1;
-      vis.userData.crystal.position.y = 3.95 + Math.sin(elapsed * 2.8) * 0.14;
+      vis.userData.crystal.position.y = 4.3 + Math.sin(elapsed * 2.8) * 0.14;
+      if (vis.userData.astroRing) {
+        vis.userData.astroRing.rotation.x = Math.PI * 0.35 + elapsed * 1.1;
+        vis.userData.astroRing.rotation.y = elapsed * 1.6;
+      }
       vis.userData.fireCooldown = Math.max(0, vis.userData.fireCooldown - dt);
 
       if (vis.userData.fireCooldown <= 0 && raiders.length > 0) {
@@ -467,14 +605,13 @@ export class DefenseAndFxManager {
         }
         if (best) {
           vis.userData.fireCooldown = COMBAT.towerCooldown;
-          const muzzle = new THREE.Vector3(t.x, vis.position.y + 4.0, t.z);
+          const muzzle = new THREE.Vector3(t.x, vis.position.y + 4.35, t.z);
           this.spawnCartoonBolt(muzzle, best, 'light', COMBAT.towerDamage, 0.8);
           audio?.playAbilityCast();
         }
       }
     }
 
-    // Update cartoon bolts
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const p = this.projectiles[i];
       p.life -= dt;
@@ -486,10 +623,8 @@ export class DefenseAndFxManager {
 
       const aim = p.target.pos.clone().add(new THREE.Vector3(0, 1.1, 0));
       const diff = aim.sub(p.pos);
-      const dist = diff.length();
-      if (dist < 0.85) {
-        const knock = diff.normalize();
-        const defeated = p.target.takeCartoonHit(p.damage, knock, p.slowSec);
+      if (diff.length() < 0.85) {
+        const defeated = p.target.takeCartoonHit(p.damage, diff.normalize(), p.slowSec);
         this.spawnElementalBurst(p.pos, p.elementId, 1.9);
         audio?.playCartoonBoing();
         if (defeated) onRaiderDefeated?.(p.target);
@@ -499,27 +634,33 @@ export class DefenseAndFxManager {
         p.pos.addScaledVector(diff.normalize(), p.speed * dt);
         p.mesh.position.copy(p.pos);
         p.mesh.rotation.y += dt * 8;
+        p.mesh.rotation.x += dt * 5;
       }
     }
 
-    // Update expanding puff rings
     for (let i = this.puffs.length - 1; i >= 0; i--) {
       const pf = this.puffs[i];
       pf.life -= dt;
       if (pf.life <= 0) {
         this.group.remove(pf.mesh);
-        pf.mesh.geometry.dispose();
-        pf.mesh.material.dispose();
+        pf.mesh.geometry?.dispose?.();
+        pf.mesh.material?.dispose?.();
         this.puffs.splice(i, 1);
         continue;
       }
       const prog = 1 - pf.life / pf.maxLife;
-      pf.mesh.scale.setScalar(0.5 + prog * pf.maxScale);
-      pf.mesh.position.y += pf.rise * dt;
-      pf.mesh.material.opacity = (1 - prog) * 0.85;
+      if (pf.vel) {
+        pf.vel.y -= 7.5 * dt;
+        pf.mesh.position.addScaledVector(pf.vel, dt);
+        pf.mesh.rotation.y += dt * 7;
+        pf.mesh.scale.setScalar((1 - prog) * pf.maxScale);
+      } else {
+        pf.mesh.scale.setScalar(0.5 + prog * pf.maxScale);
+        pf.mesh.position.y += pf.rise * dt;
+      }
+      if (pf.mesh.material) pf.mesh.material.opacity = (1 - prog) * 0.85;
     }
 
-    // Gentle ocean bob for Raider Cove raft
     if (this.campGroup) {
       this.campGroup.position.y = WORLD.waterLevel + 0.24 + Math.sin(elapsed * 1.4) * 0.06;
     }

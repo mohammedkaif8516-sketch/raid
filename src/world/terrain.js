@@ -1,4 +1,4 @@
-// @broodisle-phase4
+// @broodisle-phase5b
 import * as THREE from 'three';
 import { WORLD } from '../config.js';
 import { FLOATING_PLATFORMS } from '../data/landmarks.js';
@@ -23,17 +23,17 @@ export function getPathFactor(x, z) {
   const d2 = distToSegment(x, z, -1.5, 4.5, -5.8, 8.6);
   const d3 = distToSegment(x, z, -1.5, -2.0, WORLD.eggSpawnPosition.x, WORLD.eggSpawnPosition.z);
   const d4 = distToSegment(x, z, WORLD.nestPosition.x, WORLD.nestPosition.z, WORLD.sanctuaryPosition.x, WORLD.sanctuaryPosition.z);
-  // Trail toward south beach & northwest forest
   const d5 = distToSegment(x, z, 0, 6.0, 4, 86);
   const d6 = distToSegment(x, z, -12.5, -15.5, -48, -36);
-  const d = Math.min(d1, d2, d3, d4, d5 * 1.15, d6 * 1.15);
+  // Trail leading cleanly to the Starlight Cave entrance
+  const d7 = distToSegment(x, z, WORLD.nestPosition.x, WORLD.nestPosition.z, 52, 52);
+  const d = Math.min(d1, d2, d3, d4, d5 * 1.15, d6 * 1.15, d7 * 1.15);
   return 1 - smoothstep(1.1, 2.7, d);
 }
 
 export function getTerrainHeight(x, z) {
   const distFromCenter = Math.hypot(x, z);
 
-  // Subtle organic coastal contour so the island is picturesque, not a bare circle
   const angle = Math.atan2(z, x);
   const coastWobble =
     Math.sin(angle * 3 + 0.6) * 10.5 +
@@ -50,8 +50,7 @@ export function getTerrainHeight(x, z) {
 
   // 1. Frostcrown Snowy Peak (North: -8, -94)
   const peakDist = Math.hypot(x + 8, z + 94);
-  const peakRidge = 1 - smoothstep(4, 48, peakDist);
-  h += Math.pow(peakRidge, 1.45) * 21.5;
+  h += Math.pow(1 - smoothstep(4, 48, peakDist), 1.45) * 21.5;
 
   // 2. Ember Volcano with sunken summit caldera (Northeast: 68, -74)
   const volcDist = Math.hypot(x - 68, z + 74);
@@ -61,8 +60,7 @@ export function getTerrainHeight(x, z) {
 
   // 3. Windswept Terraced Cliffs (East: 90, -6)
   const cliffDist = Math.hypot(x - 90, z + 6);
-  const cliffMask = 1 - smoothstep(10, 34, cliffDist);
-  const rawCliff = cliffMask * 11.2;
+  const rawCliff = (1 - smoothstep(10, 34, cliffDist)) * 11.2;
   const terraced = Math.floor(rawCliff / 3.4) * 3.4 + smoothstep(0, 3.4, rawCliff % 3.4) * 3.4;
   h += terraced * 0.88;
 
@@ -70,18 +68,18 @@ export function getTerrainHeight(x, z) {
   const forestDist = Math.hypot(x + 54, z + 40);
   h += (1 - smoothstep(8, 36, forestDist)) * 3.6;
 
-  // 5. Cascade Waterfalls upper bluff & lower plunge pool (West: -70, 24)
+  // 5. Cascade Waterfalls upper bluff & plunge pool (West: -70, 24)
   const upperFallDist = Math.hypot(x + 84, z - 18);
   h += (1 - smoothstep(6, 24, upperFallDist)) * 11.4;
   const plungeDist = Math.hypot(x + 68, z - 26);
-  const plungeMask = 1 - smoothstep(4.5, 14.5, plungeDist);
-  h = THREE.MathUtils.lerp(h, -1.85, plungeMask);
+  h = THREE.MathUtils.lerp(h, -1.85, 1 - smoothstep(4.5, 14.5, plungeDist));
 
-  // 6. Starlight Cave ridge & flat grotto floor (Southeast: 56, 56)
-  const caveRidgeDist = Math.hypot(x - 61, z - 60);
-  h += (1 - smoothstep(9, 26, caveRidgeDist)) * 5.8;
-  const caveFloorDist = Math.hypot(x - 56, z - 56);
-  h = THREE.MathUtils.lerp(h, 3.1, (1 - smoothstep(4.5, 11.5, caveFloorDist)) * 0.92);
+  // 6. Deep Starlight Caves hillside ridge + recessed 30m flat cavern floor (52,52 -> 75,75)
+  const caveHillDist = Math.hypot(x - 68, z - 68);
+  h += (1 - smoothstep(14, 34, caveHillDist)) * 5.6;
+  const caveCorridorDist = distToSegment(x, z, 51, 51, 75, 75);
+  const caveCarve = 1 - smoothstep(6.2, 12.2, caveCorridorDist);
+  h = THREE.MathUtils.lerp(h, 3.1, caveCarve * 0.98);
 
   // 7. Sunbeam Beach gentle golden bay slope (South: 4, 96)
   const beachDist = Math.hypot((x - 4) * 0.72, z - 98);
@@ -89,7 +87,7 @@ export function getTerrainHeight(x, z) {
   const beachTarget = THREE.MathUtils.lerp(1.45, -1.7, smoothstep(82, 128, z));
   h = THREE.MathUtils.lerp(h, beachTarget, beachMask * 0.92);
 
-  // --- Preserve exact Phase 1-3 central home area (r < 34) ---
+  // Preserve central Home Village green (r < 34)
   const villageFlat = 1 - smoothstep(8.5, 20.0, distFromCenter);
   h = THREE.MathUtils.lerp(h, 1.32, villageFlat * 0.95);
 
@@ -100,13 +98,11 @@ export function getTerrainHeight(x, z) {
   h = THREE.MathUtils.lerp(h, 1.72, (1 - smoothstep(3.6, 8.8, sancDist)) * 0.9);
 
   const pondDist = Math.hypot(x - WORLD.pondCenter.x, z - WORLD.pondCenter.z);
-  const pondMask = 1 - smoothstep(WORLD.pondRadius * 0.45, WORLD.pondRadius * 1.15, pondDist);
-  h = THREE.MathUtils.lerp(h, -1.35, pondMask);
+  h = THREE.MathUtils.lerp(h, -1.35, 1 - smoothstep(WORLD.pondRadius * 0.45, WORLD.pondRadius * 1.15, pondDist));
 
   return h;
 }
 
-// Returns terrain OR floating sky rock deck height if entity is above a floating island
 export function getSupportHeight(x, z, currentY = 0) {
   let support = getTerrainHeight(x, z);
   for (const plat of FLOATING_PLATFORMS) {
@@ -147,7 +143,7 @@ export function getBiomeAt(x, z, y = 0) {
   if (Math.hypot(x + 8, z + 94) < 34 && y > 9) return 'frostcrown_peak';
   if (Math.hypot(x - 68, z + 74) < 34) return 'ember_volcano';
   if (Math.hypot(x - 90, z + 6) < 28) return 'windswept_cliffs';
-  if (Math.hypot(x - 56, z - 56) < 22) return 'crystal_caves';
+  if (distToSegment(x, z, 52, 52, 76, 76) < 16) return 'crystal_caves';
   if (Math.hypot(x + 70, z - 24) < 28) return 'cascade_waterfalls';
   if (Math.hypot(x + 54, z + 40) < 32) return 'whispering_forest';
   if (z > 68 && Math.abs(x - 4) < 48) return 'sunbeam_beach';
@@ -176,6 +172,7 @@ export function createTerrain(preset) {
   const cHillGold = new THREE.Color('#b6d66b');
   const cPathWarm = new THREE.Color('#d9bc91');
   const cCliff = new THREE.Color('#8e8b82');
+  const cCaveSlate = new THREE.Color('#4c4a5e');
   const cVolcano = new THREE.Color('#574a49');
   const cVolcanoRim = new THREE.Color('#b85d3c');
   const cSnow = new THREE.Color('#f2f8ff');
@@ -199,42 +196,34 @@ export function createTerrain(preset) {
       tmp.copy(cBeach).lerp(z > 82 ? cBeach : cClover, t);
     } else {
       tmp.copy(cMeadowLush).lerp(cMeadowLight, dapple * 0.78 + fineNoise * 0.22);
-      if (y > 2.4 && y < 9) {
-        tmp.lerp(cHillGold, smoothstep(2.4, 5.2, y) * 0.45);
-      }
+      if (y > 2.4 && y < 9) tmp.lerp(cHillGold, smoothstep(2.4, 5.2, y) * 0.45);
     }
 
-    // Whispering Forest deep moss tint
     const forestMask = 1 - smoothstep(14, 42, Math.hypot(x + 54, z + 40));
-    if (forestMask > 0.02 && y > 0.8) {
-      tmp.lerp(cForestFloor, forestMask * 0.72);
-    }
+    if (forestMask > 0.02 && y > 0.8) tmp.lerp(cForestFloor, forestMask * 0.72);
 
-    // Steep rocky slopes & cliffs
     const slope = getTerrainSlope(x, z);
-    if (slope > 0.42 && y > 0.6) {
-      tmp.lerp(cCliff, smoothstep(0.42, 0.9, slope) * 0.78);
+    if (slope > 0.42 && y > 0.6) tmp.lerp(cCliff, smoothstep(0.42, 0.9, slope) * 0.78);
+
+    // Slate floor tint inside Starlight Cave corridor
+    const caveFloorDist = distToSegment(x, z, 52, 52, 75, 75);
+    if (caveFloorDist < 11) {
+      tmp.lerp(cCaveSlate, (1 - smoothstep(5.5, 11, caveFloorDist)) * 0.88);
     }
 
-    // Ember Volcano basalt & warm inner caldera
     const volcDist = Math.hypot(x - 68, z + 74);
     if (volcDist < 42 && y > 2.5) {
-      const vMask = 1 - smoothstep(14, 42, volcDist);
-      tmp.lerp(cVolcano, vMask * 0.9);
-      if (volcDist < 14) {
-        tmp.lerp(cVolcanoRim, (1 - smoothstep(4, 14, volcDist)) * 0.78);
-      }
+      tmp.lerp(cVolcano, (1 - smoothstep(14, 42, volcDist)) * 0.9);
+      if (volcDist < 14) tmp.lerp(cVolcanoRim, (1 - smoothstep(4, 14, volcDist)) * 0.78);
     }
 
-    // Frostcrown Snowy Peak alpine snow
     const peakDist = Math.hypot(x + 8, z + 94);
     if (peakDist < 46 && y > 8.5) {
       const snowBlend = smoothstep(8.5, 14.5, y) * (1 - smoothstep(24, 46, peakDist));
       tmp.lerp(fineNoise > 0.5 ? cSnow : cIceTint, snowBlend);
     }
 
-    // Warm village dirt trails
-    if (pathFactor > 0.02 && y > WORLD.waterLevel + 0.35 && volcDist > 36 && peakDist > 40) {
+    if (pathFactor > 0.02 && y > WORLD.waterLevel + 0.35 && volcDist > 36 && peakDist > 40 && caveFloorDist > 8) {
       tmp.lerp(cPathWarm, pathFactor * 0.78);
     }
 
@@ -257,7 +246,7 @@ export function createTerrain(preset) {
   group.add(terrainMesh);
   disposables.push(geo, terrainMat);
 
-  // Expansive stylized ocean & pond water surface
+  // Stylized water
   const waterGeo = new THREE.PlaneGeometry(size * 2.6, size * 2.6, preset.waterSegments, preset.waterSegments);
   waterGeo.rotateX(-Math.PI / 2);
   const waterMat = new THREE.MeshStandardMaterial({
@@ -276,21 +265,15 @@ export function createTerrain(preset) {
   group.add(waterMesh);
   disposables.push(waterGeo, waterMat);
 
-  // Pond shore foam ring
   const foamGeo = new THREE.RingGeometry(WORLD.pondRadius * 0.66, WORLD.pondRadius * 0.77, 28);
   foamGeo.rotateX(-Math.PI / 2);
-  const foamMat = new THREE.MeshBasicMaterial({
-    color: '#e6f9fc',
-    transparent: true,
-    opacity: 0.42,
-    depthWrite: false
-  });
+  const foamMat = new THREE.MeshBasicMaterial({ color: '#e6f9fc', transparent: true, opacity: 0.42, depthWrite: false });
   const pondFoam = new THREE.Mesh(foamGeo, foamMat);
   pondFoam.position.set(WORLD.pondCenter.x, WORLD.waterLevel + 0.035, WORLD.pondCenter.z);
   group.add(pondFoam);
   disposables.push(foamGeo, foamMat);
 
-  // Lily pads & lotus blossoms on home pond
+  // Lily pads & lotus blossoms
   const padGeo = new THREE.CylinderGeometry(0.55, 0.55, 0.05, 9, 1, false, 0, Math.PI * 1.82);
   const padMat = new THREE.MeshStandardMaterial({ color: '#4f9c54', roughness: 0.82, flatShading: true });
   const lotusMat = new THREE.MeshStandardMaterial({
@@ -305,11 +288,8 @@ export function createTerrain(preset) {
 
   const lilyPads = [];
   for (const [idx, [ox, oz, sc, hasFlower]] of [
-    [-2.4, -1.8, 1.0, true],
-    [-1.1, -2.9, 0.78, false],
-    [2.6, 1.4, 0.92, true],
-    [-3.1, 2.2, 0.85, false],
-    [0.8, 3.1, 1.05, true]
+    [-2.4, -1.8, 1.0, true], [-1.1, -2.9, 0.78, false],
+    [2.6, 1.4, 0.92, true], [-3.1, 2.2, 0.85, false], [0.8, 3.1, 1.05, true]
   ].entries()) {
     const padGroup = new THREE.Group();
     const pad = new THREE.Mesh(padGeo, padMat);
@@ -352,7 +332,6 @@ export function createTerrain(preset) {
     group.add(reed);
   }
 
-  // Pond sparkles
   const sparkleCount = 24;
   const sparkleGeo = new THREE.OctahedronGeometry(0.1, 0);
   const sparkleMat = new THREE.MeshBasicMaterial({ color: '#fff8d6', transparent: true, opacity: 0.72 });

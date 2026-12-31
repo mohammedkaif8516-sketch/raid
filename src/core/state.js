@@ -159,6 +159,11 @@ class StateStore {
         merged.world.biomeEggsMigrated = true;
       }
 
+      const caveEgg = merged.eggs.find((e) => e.id === 'egg_cave_06' && e.location === 'cave');
+      if (caveEgg) {
+        caveEgg.spawnPos = { x: 71.84, y: 3.66, z: 71.84 };
+      }
+
       if (!Array.isArray(merged.dragons)) merged.dragons = [];
       for (const d of merged.dragons) {
         if (!Array.isArray(d.parents)) d.parents = [];

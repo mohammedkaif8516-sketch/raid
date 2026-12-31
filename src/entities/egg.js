@@ -147,8 +147,8 @@ export class EggEntity {
     const isWild = isWildEggLocation(this.record.location);
     this.eggPivot.visible = true;
     this.glowRing.visible = this.record.location !== 'carried';
-    // Village already provides beacons for meadow & pond; wildBeacon highlights all biome eggs
-    this.wildBeacon.visible = isWild && this.record.location !== 'meadow' && this.record.location !== 'pond';
+    // Village provides meadow/pond beacons; cave egg sits under the Inner Starlight Sanctuary halo rings
+    this.wildBeacon.visible = isWild && !['meadow', 'pond', 'cave'].includes(this.record.location);
     for (const m of this.motes) m.visible = true;
 
     if (this.record.location === 'meadow') {

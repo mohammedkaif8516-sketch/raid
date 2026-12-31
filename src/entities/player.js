@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { CAMERA, PLAYER, WORLD } from '../config.js';
 import { getSupportHeight, getTerrainHeight, getTerrainSlope } from '../world/terrain.js';
+import { getCaveCameraBounds } from '../world/starlightCave.js';
 
 export class PlayerController {
   constructor(initialPos, initialYaw, shadowsEnabled) {
@@ -397,20 +398,28 @@ export class PlayerController {
     const targetY = this.pos.y + CAMERA.targetHeightOffset;
     const targetZ = this.pos.z;
 
-    const horizDist = Math.cos(this.camPitch) * this.camDistance;
-    const vertOffset = Math.sin(this.camPitch) * this.camDistance;
+    const caveBounds = getCaveCameraBounds(this.pos.x, this.pos.y, this.pos.z);
+    const effDist = caveBounds ? Math.min(this.camDistance, caveBounds.maxDistance) : this.camDistance;
+    const effPitch = caveBounds ? Math.min(this.camPitch, caveBounds.maxPitch) : this.camPitch;
+
+    const horizDist = Math.cos(effPitch) * effDist;
+    const vertOffset = Math.sin(effPitch) * effDist;
 
     let desiredX = targetX + Math.sin(this.camYaw) * horizDist;
     let desiredZ = targetZ + Math.cos(this.camYaw) * horizDist;
     let desiredY = targetY + vertOffset;
 
-    for (let s = 1; s <= 4; s++) {
-      const frac = s / 4;
-      const sx = THREE.MathUtils.lerp(targetX, desiredX, frac);
-      const sz = THREE.MathUtils.lerp(targetZ, desiredZ, frac);
-      const minY = Math.max(WORLD.waterLevel + 0.55, getTerrainHeight(sx, sz) + CAMERA.terrainClearance);
-      const rayY = THREE.MathUtils.lerp(targetY, desiredY, frac);
-      if (rayY < minY) desiredY += (minY - rayY) * 1.15;
+    if (caveBounds) {
+      desiredY = Math.min(desiredY, caveBounds.maxCamY);
+    } else {
+      for (let s = 1; s <= 4; s++) {
+        const frac = s / 4;
+        const sx = THREE.MathUtils.lerp(targetX, desiredX, frac);
+        const sz = THREE.MathUtils.lerp(targetZ, desiredZ, frac);
+        const minY = Math.max(WORLD.waterLevel + 0.55, getTerrainHeight(sx, sz) + CAMERA.terrainClearance);
+        const rayY = THREE.MathUtils.lerp(targetY, desiredY, frac);
+        if (rayY < minY) desiredY += (minY - rayY) * 1.15;
+      }
     }
 
     const lerpAlpha = 1 - Math.exp(-CAMERA.smoothSpeed * dt);
@@ -423,6 +432,9 @@ export class PlayerController {
       getTerrainHeight(this.camCurrentPos.x, this.camCurrentPos.z) + CAMERA.terrainClearance
     );
     if (this.camCurrentPos.y < camGround) this.camCurrentPos.y = camGround;
+    if (caveBounds && this.camCurrentPos.y > caveBounds.maxCamY) {
+      this.camCurrentPos.y = caveBounds.maxCamY;
+    }
 
     this.camLookAt.set(targetX, targetY, targetZ);
     camera.position.copy(this.camCurrentPos);
