@@ -12,7 +12,10 @@ import { InputManager } from './core/input.js';
 import { createTerrain, getBiomeAt, getTerrainHeight } from './world/terrain.js';
 import { createEnvironment } from './world/environment.js';
 import { createVillage } from './world/village.js';
+import { CATALYST_IDS, ITEMS, TREAT_PRIORITY } from './data/items.js';
 import { createIslandLandmarks } from './world/landmarks.js';
+import { createWorldInteractables } from './world/worldInteractables.js';
+import { maybeSpawnDailyWildEgg, spawnCaveSanctuaryEgg } from './systems/wildEggs.js';
 import { PlayerController } from './entities/player.js';
 import { EggEntity, isWildEggLocation } from './entities/egg.js';
 import { DragonEntity } from './entities/dragon.js';
@@ -42,6 +45,7 @@ let terrain = null;
 let environment = null;
 let village = null;
 let landmarksWorld = null;
+let worldInteractables = null;
 let player = null;
 let flightController = null;
 let defensesFx = null;
@@ -116,6 +120,7 @@ function refreshColliders() {
     ...(environment?.colliders || []),
     ...(village?.colliders || []),
     ...(landmarksWorld?.colliders || []),
+    ...(worldInteractables?.colliders || []),
     ...(defensesFx?.colliders || [])
   ];
 }
@@ -154,6 +159,10 @@ function applyGraphicsAndBuildWorld(presetId) {
     scene.remove(landmarksWorld.group);
     landmarksWorld.dispose();
   }
+  if (worldInteractables) {
+    scene.remove(worldInteractables.group);
+    worldInteractables.dispose();
+  }
   if (village) {
     scene.remove(village.group);
     village.dispose?.();
@@ -167,11 +176,12 @@ function applyGraphicsAndBuildWorld(presetId) {
   terrain = createTerrain(preset);
   environment = createEnvironment(scene, preset);
   village = createVillage(preset.shadowsEnabled, s.world.nests);
-  landmarksWorld = createIslandLandmarks(preset);
+  landmarksWorld = createIslandLandmarks(preset, s.world.caveMonoliths || [false, false, false]);
+  worldInteractables = createWorldInteractables(preset);
   defensesFx = new DefenseAndFxManager(scene, preset.shadowsEnabled);
   defensesFx.syncDefenses(s.world.defenses);
   invasionManager = new InvasionManager(scene, preset.shadowsEnabled);
-  scene.add(terrain.group, environment.group, village.group, landmarksWorld.group);
+  scene.add(terrain.group, environment.group, village.group, landmarksWorld.group, worldInteractables.group);
 
   refreshColliders();
 
@@ -255,12 +265,18 @@ function handleWarmEgg(eggId, useEmber) {
 
   const ent = eggEntities.get(egg.id);
   if (useEmber) {
-    if (!store.consumeItem('warm_ember', 1)) {
-      hud.showToast('No Hearth Embers left.');
+    const inv = s.player.inventory;
+    const bestCatId =
+      CATALYST_IDS.find((cid) => (inv[cid] || 0) > 0 && ITEMS[cid]?.matches?.includes(egg.element)) ||
+      CATALYST_IDS.find((cid) => (inv[cid] || 0) > 0);
+    if (!bestCatId || !store.consumeItem(bestCatId, 1)) {
+      hud.showToast('Gather Hearth Embers (Volcano), Tide Pearls (Beach), or Starlight Shards (Cave)!');
       return;
     }
-    ent?.triggerWarmBoost(0.45);
-    hud.showToast('The Hearth Ember fills the nest with warm light!');
+    const cat = ITEMS[bestCatId];
+    const matched = cat?.matches?.includes(egg.element);
+    ent?.triggerWarmBoost(matched ? 0.56 : 0.4);
+    hud.showToast(`${cat.icon} ${cat.name} energizes the nest${matched ? ' (Elemental Match!)' : ''}!`);
   } else {
     ent?.triggerWarmBoost(0.16);
     hud.showToast('You gently warm the egg...');
@@ -278,24 +294,26 @@ function handleDragonAction(action) {
   if (!dragon || !dragonEnt) return;
 
   if (action === 'eat') {
-    let usedApple = false;
-    if (!store.consumeItem('sunberry', 1)) {
-      if (store.consumeItem('honey_apple', 1)) {
-        usedApple = true;
-      } else {
-        hud.showToast('Pick some Sunberries from meadow bushes first!');
-        return;
-      }
+    const inv = s.player.inventory;
+    const treatId = TREAT_PRIORITY.find((tid) => (inv[tid] || 0) > 0);
+    if (!treatId || !store.consumeItem(treatId, 1)) {
+      hud.showToast('Gather Sunberries, Honey Apples, Moonshrooms, Frostberries, or Starlight Fruit!');
+      return;
     }
+    const treatSpec = ITEMS[treatId] || ITEMS.sunberry;
     const promoted = dragonEnt.triggerAction('eat', audio);
-    if (usedApple) {
-      dragon.hunger = Math.min(100, dragon.hunger + 18);
-      dragon.hp = Math.min(dragon.maxHp || 100, (dragon.hp || 100) + 22);
-      dragon.mood = Math.min(100, dragon.mood + 12);
-      dragon.xp += 12;
+    if (treatId !== 'sunberry') {
+      dragon.hunger = Math.min(100, dragon.hunger + Math.max(0, (treatSpec.hungerValue || 34) - 34));
+      dragon.hp = Math.min(dragon.maxHp || 100, (dragon.hp || 100) + Math.max(0, (treatSpec.hpValue || 22) - 22));
+      dragon.mood = Math.min(100, dragon.mood + Math.max(0, (treatSpec.moodValue || 10) - 10));
+      dragon.bond = Math.min(100, dragon.bond + Math.max(0, (treatSpec.bondValue || 10) - 10));
+      dragon.xp += Math.max(0, (treatSpec.xpValue || 28) - 28);
     }
-    const treat = usedApple ? 'a crisp Honey Apple' : 'a Sunberry';
-    hud.showToast(promoted ? `${dragon.name} grew into a ${promoted.name}!` : `${dragon.name} happily munched ${treat}!`);
+    hud.showToast(
+      promoted
+        ? `${dragon.name} grew into a ${promoted.name}!`
+        : `${dragon.name} happily munched ${treatSpec.icon} ${treatSpec.name}!`
+    );
   } else if (action === 'pet') {
     const promoted = dragonEnt.triggerAction('pet', audio);
     hud.showToast(promoted ? `${dragon.name} grew into a ${promoted.name}!` : `${dragon.name} purrs warmly!`);
@@ -575,6 +593,153 @@ function checkLandmarkDiscoveries() {
   }
 }
 
+function handleWorldInteraction(node, owner) {
+  const s = store.get();
+  if (node.type === 'gather') {
+    if (owner?.harvestNode?.(node)) {
+      store.addItem(node.itemId, node.qty);
+      if (node.bonusItemId) store.addItem(node.bonusItemId, node.bonusQty || 1);
+      if (node.itemId === 'sunberry') s.stats.berriesPicked += node.qty;
+      audio.playPickup();
+      const it = ITEMS[node.itemId];
+      const bonusTxt = node.bonusItemId ? ` + ${node.bonusQty || 1} ${ITEMS[node.bonusItemId]?.name || node.bonusItemId}` : '';
+      hud.showToast(`Gathered +${node.qty} ${it?.icon || ''} ${it?.name || node.itemId}${bonusTxt}!`);
+      renderAllHud();
+    }
+    return;
+  }
+
+  if (node.type === 'chest') {
+    if (owner?.harvestNode?.(node)) {
+      const parts = [];
+      for (const r of node.rewards || []) {
+        store.addItem(r.itemId, r.qty);
+        const it = ITEMS[r.itemId];
+        parts.push(`+${r.qty} ${it?.icon || ''}${it?.name || r.itemId}`);
+      }
+      audio.playDiscovery();
+      store.save();
+      hud.showToast(`Opened chest: ${parts.join(', ')}!`);
+      renderAllHud();
+    }
+    return;
+  }
+
+  if (node.type === 'signpost' || node.type === 'waystone') {
+    audio.playUiClick();
+    hud.showToast(node.message);
+    return;
+  }
+
+  if (node.type === 'moonpool') {
+    for (const d of s.dragons) {
+      d.hp = d.maxHp || 100;
+      d.stamina = 100;
+      d.injured = false;
+      d.resting = false;
+    }
+    audio.playDiscovery();
+    store.save();
+    hud.showToast('✨ Moonpool waters restored all dragons to 100% Health & Stamina!');
+    renderAllHud();
+    return;
+  }
+
+  if (node.type === 'monolith') {
+    const idx = node.monolithIdx;
+    if (!Array.isArray(s.world.caveMonoliths)) s.world.caveMonoliths = [false, false, false];
+    if (s.world.caveMonoliths[idx]) return;
+    s.world.caveMonoliths[idx] = true;
+    landmarksWorld?.starlightCave?.setMonolithLit?.(idx, true);
+    audio.playSkyRing();
+    const litCount = s.world.caveMonoliths.filter(Boolean).length;
+    if (litCount === 3) {
+      const blessedEgg = spawnCaveSanctuaryEgg(s);
+      if (blessedEgg) {
+        syncEggEntity(blessedEgg, GRAPHICS_PRESETS[s.settings.graphics]?.shadowsEnabled);
+        hud.showToast('🌟 All 3 Monoliths awakened! A Radiant Rare-Mutation Egg appeared on the Sanctuary Dais!');
+      } else {
+        store.addItem('starlight_shard', 2);
+        hud.showToast('🌟 All 3 Monoliths awakened! Starlight Sanctuary blessed you with +2 Starlight Shards!');
+      }
+      audio.playVictoryFanfare();
+    } else {
+      hud.showToast(`🔮 Awakened Monolith (${litCount}/3)! Light all 3 to summon a Starlight Blessing.`);
+    }
+    store.save();
+    renderAllHud();
+    return;
+  }
+
+  if (node.type === 'shrine') {
+    if (node.cooldown > 0) {
+      hud.showToast(`Shrine recharging (${Math.ceil(node.cooldown)}s)...`);
+      return;
+    }
+    const kind = node.shrineKind;
+    if (kind === 'well') {
+      node.cooldown = 25;
+      for (const d of s.dragons) d.mood = Math.min(100, d.mood + 20);
+      audio.playSplash();
+      hud.showToast('💧 Cool village well water lifted your dragons’ spirits (+20 Mood)!');
+    } else if (kind === 'druid') {
+      node.cooldown = 45;
+      for (const d of s.dragons) d.xp += 35;
+      audio.playDiscovery();
+      hud.showToast('🌿 Druid Arch Blessing! All dragons gained +35 XP!');
+    } else if (kind === 'waterfall') {
+      node.cooldown = 30;
+      for (const d of s.dragons) {
+        d.hp = d.maxHp || 100;
+        d.stamina = 100;
+        d.injured = false;
+        d.mood = Math.min(100, d.mood + 15);
+      }
+      audio.playSplash();
+      hud.showToast('💧 Cascade Mist refreshed all dragons to full Health & Stamina!');
+    } else if (kind === 'campfire') {
+      node.cooldown = 5;
+      const isNight = environment.getNightFactor() > 0.35;
+      s.world.timeOfDay = isNight ? 0.34 : 0.88;
+      audio.playEggPlace();
+      hud.showToast(isNight ? '🌅 Rested by the beach fire until golden morning!' : '✨ Relaxed by the fire until starlight & fireflies!');
+    } else if (kind === 'windmill') {
+      node.cooldown = 6;
+      player.velY = 18.5;
+      player.grounded = false;
+      audio.playTakeoff();
+      hud.showToast('🪁 Caught the Cliff Windmill updraft!');
+    } else if (kind === 'frost_obelisk') {
+      node.cooldown = 20;
+      const wilds = s.eggs.filter((e) => !e.hatched && isWildEggLocation(e.location));
+      audio.playDiscovery();
+      hud.showToast(
+        wilds.length
+          ? `❄️ Frost Chime resonates! ${wilds.length} wild egg(s) are glowing on your Atlas (press M)!`
+          : '❄️ Frost Chime rings across the peak — new wild eggs appear each dawn!'
+      );
+    } else if (kind === 'volcano_forge') {
+      if (store.getItemCount('driftwood') < 1 || store.getItemCount('meadow_stone') < 1) {
+        hud.showToast('🌋 Caldera Forge needs 1 Driftwood + 1 Meadow Stone to craft 2 Hearth Embers.');
+        return;
+      }
+      store.consumeItem('driftwood', 1);
+      store.consumeItem('meadow_stone', 1);
+      store.addItem('warm_ember', 2);
+      audio.playEggPlace();
+      hud.showToast('🌋 Crafted +2 Hearth Embers at the Caldera Forge!');
+    } else if (kind === 'sky_sundial') {
+      node.cooldown = 35;
+      for (const r of flightController?.skyRings || []) r.userData.cooldown = 0;
+      store.addItem('star_fruit', 1);
+      audio.playVictoryFanfare();
+      hud.showToast('☀️ Sun-Dial Arch chimed! All Golden Sky Rings refreshed & +1 Starlight Fruit!');
+    }
+    store.save();
+    renderAllHud();
+  }
+}
+
 function findNearestContextAction() {
   if (flightController?.active) return null;
   const s = store.get();
@@ -687,29 +852,33 @@ function findNearestContextAction() {
     };
   }
 
-  // 6. Gather nodes
+  // 6. Unified scan across Home Village, all 10 Island Biomes, and Starlight Cave rooms
+  const pools = [
+    { owner: village, list: village.interactables || [] },
+    { owner: worldInteractables, list: worldInteractables?.interactables || [] },
+    { owner: landmarksWorld?.starlightCave, list: landmarksWorld?.starlightCave?.interactables || [] }
+  ];
   let closestNode = null;
-  let closestDist = PLAYER.interactRange;
-  for (const node of village.interactables) {
-    if (!node.available) continue;
-    const d = pPos.distanceTo(node.pos);
-    if (d < closestDist) {
-      closestDist = d;
-      closestNode = node;
+  let closestOwner = null;
+  let closestDist = Infinity;
+
+  for (const pool of pools) {
+    for (const node of pool.list) {
+      if (!node.available) continue;
+      const maxRange = node.range || PLAYER.interactRange;
+      const d = pPos.distanceTo(node.pos);
+      if (d < maxRange && d < closestDist) {
+        closestDist = d;
+        closestNode = node;
+        closestOwner = pool.owner;
+      }
     }
   }
+
   if (closestNode) {
     return {
       label: closestNode.label,
-      run: () => {
-        if (village.harvestNode(closestNode)) {
-          store.addItem(closestNode.itemId, closestNode.qty);
-          if (closestNode.itemId === 'sunberry') s.stats.berriesPicked += closestNode.qty;
-          audio.playPickup();
-          hud.showToast(`Gathered +${closestNode.qty} ${closestNode.itemId.replace('_', ' ')}!`);
-          renderAllHud();
-        }
-      }
+      run: () => handleWorldInteraction(closestNode, closestOwner)
     };
   }
 
@@ -960,6 +1129,12 @@ function animate(now) {
   if (s.world.timeOfDay >= 1) {
     s.world.timeOfDay -= 1;
     s.world.day += 1;
+    const spawned = maybeSpawnDailyWildEgg(s);
+    if (spawned) {
+      syncEggEntity(spawned.egg, GRAPHICS_PRESETS[s.settings.graphics]?.shadowsEnabled);
+      hud.showToast(`🌅 Day ${s.world.day}: A fresh ${spawned.egg.name} appeared in ${spawned.regionName}!`);
+      store.save();
+    }
   }
 
   s.world.weatherTimer = (s.world.weatherTimer || 95) - dt;
@@ -998,7 +1173,8 @@ function animate(now) {
   terrain.update(elapsed);
   environment.update(elapsed, dt, s.world.timeOfDay, camera, s.world.weather, player.pos, currentBiomeId);
   const nightFactor = environment.getNightFactor();
-  landmarksWorld.update(elapsed, nightFactor);
+  landmarksWorld.update(elapsed, nightFactor, dt);
+  worldInteractables?.update(elapsed, dt);
   village.update(elapsed, dt, nightFactor);
   player.setNightLantern(nightFactor);
 

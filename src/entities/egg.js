@@ -12,6 +12,9 @@ export function isWildEggLocation(loc) {
 export function getEggConditionMultiplier(egg, nest, nightFactor = 0) {
   const el = egg.element || 'fire';
   const kind = nest?.kind || 'warmth';
+  if (nest?.id === 'nest_cave_starlight') {
+    return { mul: el === 'shadow' || el === 'light' ? 2.0 : 1.5, label: 'Starlight Cavern 2x' };
+  }
   if ((el === 'fire' || el === 'earth') && kind === 'warmth') return { mul: 1.45, label: 'Ideal Warmth' };
   if ((el === 'water' || el === 'frost') && kind === 'water') return { mul: 1.55, label: 'Ideal Pond Mist' };
   if (el === 'shadow' && (kind === 'moonlight' || nightFactor > 0.45)) return { mul: 1.6, label: 'Ideal Moonlight' };

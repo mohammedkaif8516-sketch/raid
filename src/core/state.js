@@ -2,6 +2,8 @@
 import { SAVE_KEY, SAVE_VERSION, WORLD } from '../config.js';
 import { POND_EGG_TEMPLATE, STARTER_EGG_TEMPLATE } from '../data/dragons.js';
 import { BIOME_EGG_TEMPLATES } from '../data/landmarks.js';
+import { seedPhase7BiomeEggs } from '../systems/wildEggs.js';
+import { CAVE_NEST_WORLD } from '../world/starlightCave.js';
 
 function clone(obj) {
   return JSON.parse(JSON.stringify(obj));
@@ -18,7 +20,8 @@ export function createDefaultNests() {
   return [
     { id: 'nest_hearth', name: 'Hearth Nest', kind: 'warmth', x: WORLD.nestPosition.x, z: WORLD.nestPosition.z },
     { id: 'nest_pond', name: 'Pond Lily Nest', kind: 'water', x: WORLD.pondNestPosition.x, z: WORLD.pondNestPosition.z },
-    { id: 'nest_sanctuary', name: 'Moonlit Arch Nest', kind: 'moonlight', x: WORLD.sanctuaryPosition.x, z: WORLD.sanctuaryPosition.z }
+    { id: 'nest_sanctuary', name: 'Moonlit Arch Nest', kind: 'moonlight', x: WORLD.sanctuaryPosition.x, z: WORLD.sanctuaryPosition.z },
+    { id: 'nest_cave_starlight', name: 'Starlight Cavern Nest', kind: 'moonlight', x: CAVE_NEST_WORLD.x, z: CAVE_NEST_WORLD.z }
   ];
 }
 
@@ -50,8 +53,10 @@ export function createInitialState() {
         raidsRepelled: 0,
         stolenEggIds: []
       },
+      caveMonoliths: [false, false, false],
       pondEggMigrated: true,
-      biomeEggsMigrated: true
+      biomeEggsMigrated: true,
+      phase7EggsMigrated: false
     },
     player: {
       pos: { x: 0.4, z: 5.5 },
@@ -60,7 +65,12 @@ export function createInitialState() {
       inventory: {
         sunberry: 3,
         honey_apple: 1,
+        moonshroom: 0,
+        frostberry: 0,
+        star_fruit: 0,
         warm_ember: 2,
+        tide_pearl: 0,
+        starlight_shard: 0,
         driftwood: 4,
         meadow_stone: 4
       }
@@ -162,6 +172,23 @@ class StateStore {
       const caveEgg = merged.eggs.find((e) => e.id === 'egg_cave_06' && e.location === 'cave');
       if (caveEgg) {
         caveEgg.spawnPos = { x: 71.84, y: 3.66, z: 71.84 };
+      }
+
+      if (!Array.isArray(merged.world.caveMonoliths) || merged.world.caveMonoliths.length !== 3) {
+        merged.world.caveMonoliths = [false, false, false];
+      }
+      if (!merged.world.nests.some((n) => n.id === 'nest_cave_starlight')) {
+        merged.world.nests.push({
+          id: 'nest_cave_starlight',
+          name: 'Starlight Cavern Nest',
+          kind: 'moonlight',
+          x: CAVE_NEST_WORLD.x,
+          z: CAVE_NEST_WORLD.z
+        });
+      }
+      if (!merged.world.phase7EggsMigrated) {
+        seedPhase7BiomeEggs(merged);
+        merged.world.phase7EggsMigrated = true;
       }
 
       if (!Array.isArray(merged.dragons)) merged.dragons = [];

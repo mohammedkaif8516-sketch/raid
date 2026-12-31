@@ -5,14 +5,14 @@ import { FLOATING_PLATFORMS } from '../data/landmarks.js';
 import { getTerrainHeight } from './terrain.js';
 import { createStarlightCave } from './starlightCave.js';
 
-export function createIslandLandmarks(preset) {
+export function createIslandLandmarks(preset, initialMonolithsLit = [false, false, false]) {
   const group = new THREE.Group();
   const colliders = [];
   const disposables = [];
   const shadows = preset.shadowsEnabled;
 
   // Integrate the full 30-meter multi-room Starlight Cave seamlessly
-  const starlightCave = createStarlightCave(preset);
+  const starlightCave = createStarlightCave(preset, initialMonolithsLit);
   group.add(starlightCave.group);
   colliders.push(...starlightCave.colliders);
 
@@ -622,8 +622,8 @@ export function createIslandLandmarks(preset) {
     floatingMeshes.push(fg);
   });
 
-  function update(elapsed, nightFactor = 0) {
-    starlightCave.update(elapsed);
+  function update(elapsed, nightFactor = 0, dt = 0.016) {
+    starlightCave.update(elapsed, dt);
 
     // Waterfall shimmer, mist & daylight-only rainbow
     matWaterfall.emissiveIntensity = 0.24 + Math.sin(elapsed * 5.0) * 0.07;
@@ -707,5 +707,5 @@ export function createIslandLandmarks(preset) {
     for (const d of disposables) d.dispose();
   }
 
-  return { group, colliders, update, dispose };
+  return { group, colliders, starlightCave, update, dispose };
 }

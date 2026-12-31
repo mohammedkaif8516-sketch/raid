@@ -1,6 +1,7 @@
 // @broodisle-phase6
 import { DEFENSE_COSTS, GRAPHICS_PRESETS, LIMITS, NEST_BUILD_COST, WORLD } from '../config.js';
 import { ELEMENTS, getGrowthStage, getNextGrowthStage } from '../data/dragons.js';
+import { CATALYST_IDS, ITEMS, TREAT_PRIORITY } from '../data/items.js';
 import { COLOR_PALETTES, HORN_STYLES, RARE_MUTATIONS, WING_STYLES } from '../data/genes.js';
 import { FLOATING_PLATFORMS, LANDMARKS, WEATHER_TYPES } from '../data/landmarks.js';
 import { DIFFICULTIES, RAIDER_COVE_CAMP } from '../data/raids.js';
@@ -591,12 +592,16 @@ export class HudManager {
     const discovered = new Set(state.world.discoveredLandmarks || ['home_village']);
     this.elMapCount.textContent = `${discovered.size} / ${LANDMARKS.length} Regions`;
 
-    const wildIds = ['egg_meadow_01', 'egg_pond_02', 'egg_forest_03', 'egg_cliffs_04', 'egg_peak_05', 'egg_cave_06', 'egg_sky_07'];
+    const wildIds = [
+      'egg_meadow_01', 'egg_pond_02', 'egg_forest_03', 'egg_cliffs_04',
+      'egg_peak_05', 'egg_cave_06', 'egg_sky_07', 'egg_volcano_08',
+      'egg_waterfall_09', 'egg_beach_10', 'egg_sky_high_11', 'egg_shoal_12'
+    ];
     const foundWild = wildIds.filter((id) => {
       const e = (state.eggs || []).find((x) => x.id === id);
       return !e || e.hatched || !isWildEggLocation(e.location);
     }).length;
-    this.elMapEggsCount.textContent = `🥚 ${foundWild} / 7 Wild Eggs`;
+    this.elMapEggsCount.textContent = `🥚 ${foundWild} / 12 Wild Eggs`;
 
     const canvas = this.elMapCanvas;
     const ctx = canvas.getContext('2d');
@@ -921,12 +926,18 @@ export class HudManager {
 
   _renderEggCard(egg, inv, nests, nightFactor) {
     const pct = Math.round(egg.progress * 100);
-    const embers = inv.warm_ember || 0;
     const elem = ELEMENTS[egg.element] || ELEMENTS.fire;
     const nest = nests.find((n) => n.id === (egg.nestId || 'nest_hearth'));
     const cond = getEggConditionMultiplier(egg, nest, nightFactor);
 
-    const key = `egg:${egg.id}:${pct}:${embers}:${cond.label}:${this.cardCollapsed ? 1 : 0}`;
+    const bestCatId =
+      CATALYST_IDS.find((cid) => (inv[cid] || 0) > 0 && ITEMS[cid]?.matches?.includes(egg.element)) ||
+      CATALYST_IDS.find((cid) => (inv[cid] || 0) > 0) ||
+      'warm_ember';
+    const catCount = inv[bestCatId] || 0;
+    const catItem = ITEMS[bestCatId] || ITEMS.warm_ember;
+
+    const key = `egg:${egg.id}:${pct}:${bestCatId}:${catCount}:${cond.label}:${this.cardCollapsed ? 1 : 0}`;
     if (key === this._lastCompanionKey) return;
     this._lastCompanionKey = key;
 
@@ -948,7 +959,7 @@ export class HudManager {
           </div>
           <div class="action-grid">
             <button class="action-btn primary" id="btn-warm-egg">🔥 Warm Gently</button>
-            <button class="action-btn" id="btn-use-ember" ${embers < 1 ? 'disabled' : ''}>✨ Ember (${embers})</button>
+            <button class="action-btn" id="btn-use-ember" ${catCount < 1 ? 'disabled' : ''}>${catItem.icon} ${catItem.name.split(' ')[1] || 'Boost'} (${catCount})</button>
           </div>
         `}
       </div>
@@ -971,8 +982,9 @@ export class HudManager {
     const wings = WING_STYLES[dragon.genes.wingStyle]?.name || 'Leaf';
     const horns = HORN_STYLES[dragon.genes.hornStyle]?.name || 'Nubs';
     const mut = dragon.genes.mutation ? ` · ⭐ ${RARE_MUTATIONS[dragon.genes.mutation]?.name}` : '';
-    const berries = inv.sunberry || 0;
-    const apples = inv.honey_apple || 0;
+    const bestTreatId = TREAT_PRIORITY.find((tid) => (inv[tid] || 0) > 0) || 'sunberry';
+    const treatCount = inv[bestTreatId] || 0;
+    const treatItem = ITEMS[bestTreatId] || ITEMS.sunberry;
     const hpVal = Math.round(dragon.hp ?? 100);
     const hunVal = Math.round(dragon.hunger);
     const bondVal = Math.round(dragon.bond);
@@ -981,7 +993,7 @@ export class HudManager {
     const e0Pct = e0 ? Math.round(e0.progress * 100) : -1;
     const isRenaming = this.renamingDragonId === dragon.id;
 
-    const key = `drg:${dragon.id}:${dragon.name}:${dragon.xp}:${hpVal}:${hunVal}:${bondVal}:${dragon.resting ? 1 : 0}:${dragon.injured ? 1 : 0}:${dragon.order}:${berries}:${apples}:${isFlying ? 1 : 0}:${cdKey}:${e0?.id || ''}:${e0Pct}:${this.cardCollapsed ? 1 : 0}:${isRenaming ? 1 : 0}`;
+    const key = `drg:${dragon.id}:${dragon.name}:${dragon.xp}:${hpVal}:${hunVal}:${bondVal}:${dragon.resting ? 1 : 0}:${dragon.injured ? 1 : 0}:${dragon.order}:${bestTreatId}:${treatCount}:${isFlying ? 1 : 0}:${cdKey}:${e0?.id || ''}:${e0Pct}:${this.cardCollapsed ? 1 : 0}:${isRenaming ? 1 : 0}`;
     if (key === this._lastCompanionKey) return;
     this._lastCompanionKey = key;
 
@@ -997,8 +1009,8 @@ export class HudManager {
       ? `⏳ ${abilityCd.toFixed(1)}s`
       : `✨ ${elem.abilityName} (X)`;
 
-    const feedLabel = berries > 0 ? `🍒 Feed (${berries})` : apples > 0 ? `🍎 Apple (${apples})` : '🍒 Feed (0)';
-    const canFeed = (berries > 0 || apples > 0) && !isFlying;
+    const feedLabel = treatCount > 0 ? `${treatItem.icon} Feed (${treatCount})` : '🍒 Feed (0)';
+    const canFeed = treatCount > 0 && !isFlying;
 
     let eggStrip = '';
     if (e0) {
