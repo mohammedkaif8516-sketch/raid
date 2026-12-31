@@ -1,7 +1,7 @@
-// @broodisle-phase3
+// @broodisle-phase4
 import * as THREE from 'three';
 import { CAMERA, PLAYER, WORLD } from '../config.js';
-import { getTerrainHeight } from '../world/terrain.js';
+import { getSupportHeight, getTerrainHeight, getTerrainSlope } from '../world/terrain.js';
 
 export class PlayerController {
   constructor(initialPos, initialYaw, shadowsEnabled) {
@@ -15,6 +15,8 @@ export class PlayerController {
     this.yaw = initialYaw ?? Math.PI;
     this.carrying = false;
     this.mounted = false;
+    this.isSwimming = false;
+    this.isClimbing = false;
     this.walkCycle = 0;
     this.stepTimer = 0;
 
@@ -60,7 +62,6 @@ export class PlayerController {
     scarf.castShadow = shadowsEnabled;
     this.body.add(scarf);
 
-    // Swaying explorer half-cloak
     this.cloakTail = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.62, 0.08), matCloak);
     this.cloakTail.position.set(0, 0.86, -0.34);
     this.cloakTail.rotation.x = 0.14;
@@ -75,16 +76,14 @@ export class PlayerController {
     pack.castShadow = shadowsEnabled;
     this.body.add(belt, buckle, pack);
 
-    // Warm hip lantern that softly illuminates at dusk/night
     const hipLantern = new THREE.Mesh(new THREE.OctahedronGeometry(0.11, 0), this.matLanternGlow);
     hipLantern.position.set(0.35, 0.72, 0.18);
     this.body.add(hipLantern);
 
-    this.hipLight = new THREE.PointLight('#ffca78', 0, 8.5, 2.0);
+    this.hipLight = new THREE.PointLight('#ffca78', 0, 9.0, 2.0);
     this.hipLight.position.set(0.35, 0.85, 0.3);
     this.body.add(this.hipLight);
 
-    // Head with feathered storybook explorer hat
     const headGroup = new THREE.Group();
     headGroup.position.y = 1.62;
     const head = new THREE.Mesh(new THREE.IcosahedronGeometry(0.33, 1), matSkin);
@@ -130,6 +129,16 @@ export class PlayerController {
     this.rightLeg.castShadow = shadowsEnabled;
     this.body.add(this.leftLeg, this.rightLeg);
 
+    // Subtle swim ripple ring shown when swimming in deep water
+    this.swimRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.42, 0.65, 16),
+      new THREE.MeshBasicMaterial({ color: '#e6fbff', transparent: true, opacity: 0.55, side: THREE.DoubleSide })
+    );
+    this.swimRing.rotation.x = -Math.PI / 2;
+    this.swimRing.position.y = 0.88;
+    this.swimRing.visible = false;
+    root.add(this.swimRing);
+
     this.carryAnchor = new THREE.Object3D();
     this.carryAnchor.position.set(0, 1.08, 0.62);
     this.body.add(this.carryAnchor);
@@ -147,26 +156,35 @@ export class PlayerController {
     return this.carryAnchor.getWorldPosition(out);
   }
 
-  setPosition(x, z, yaw = Math.PI) {
-    this.pos.set(x, getTerrainHeight(x, z), z);
+  setPosition(x, z, yaw = Math.PI, explicitY = null) {
+    const y = explicitY !== null ? explicitY : Math.max(WORLD.waterLevel - 0.55, getTerrainHeight(x, z));
+    this.pos.set(x, y, z);
     this.velY = 0;
     this.grounded = true;
+    this.isSwimming = false;
+    this.isClimbing = false;
     this.yaw = yaw;
     this.camYaw = yaw + Math.PI;
+    this.camCurrentPos.set(x, y + 4.5, z + 8.5);
     this.group.position.copy(this.pos);
     this.group.rotation.set(0, this.yaw, 0);
   }
 
   setMountedPose(mounted) {
     this.mounted = mounted;
+    this.isSwimming = false;
+    this.isClimbing = false;
+    this.swimRing.visible = false;
     if (mounted) {
       this.body.position.y = -0.22;
+      this.body.rotation.x = 0;
       this.leftLeg.rotation.set(-0.65, 0, -0.35);
       this.rightLeg.rotation.set(-0.65, 0, 0.35);
       this.leftArm.rotation.set(-0.78, 0, 0.14);
       this.rightArm.rotation.set(-0.78, 0, -0.14);
     } else {
       this.body.position.y = 0;
+      this.body.rotation.x = 0;
       this.leftLeg.rotation.set(0, 0, 0);
       this.rightLeg.rotation.set(0, 0, 0);
       this.leftArm.rotation.set(0, 0, 0);
@@ -187,14 +205,26 @@ export class PlayerController {
     this.group.rotation.set(0, this.yaw, 0);
   }
 
+  getMovementMode() {
+    if (this.mounted) return 'Flying';
+    if (this.isSwimming) return 'Swimming';
+    if (this.isClimbing) return 'Climbing';
+    return 'Walking';
+  }
+
   update(dt, elapsed, input, colliders, camera, audio) {
     this.camYaw -= input.lookDeltaX;
     this.camPitch = THREE.MathUtils.clamp(this.camPitch + input.lookDeltaY, CAMERA.minPitch, CAMERA.maxPitch);
     this.camDistance = THREE.MathUtils.clamp(this.camDistance + input.zoomDelta, CAMERA.minDistance, CAMERA.maxDistance);
 
+    const supportBefore = getSupportHeight(this.pos.x, this.pos.z, this.pos.y);
+    const slopeHere = getTerrainSlope(this.pos.x, this.pos.z);
+    const wasSwimming = this.isSwimming;
+    this.isSwimming = supportBefore < WORLD.waterLevel - 0.55 && this.pos.y <= WORLD.waterLevel + 0.15;
+
     const inputLen = Math.hypot(input.moveX, input.moveZ);
-    const speed = input.running ? PLAYER.runSpeed : PLAYER.walkSpeed;
     let moving = false;
+    let climbIntent = false;
 
     if (inputLen > 0.04) {
       moving = true;
@@ -206,20 +236,33 @@ export class PlayerController {
       const moveDirX = rightX * input.moveX + forwardX * -input.moveZ;
       const moveDirZ = rightZ * input.moveX + forwardZ * -input.moveZ;
       const norm = Math.hypot(moveDirX, moveDirZ) || 1;
-      const dx = (moveDirX / norm) * speed * Math.min(1, inputLen);
-      const dz = (moveDirZ / norm) * speed * Math.min(1, inputLen);
+      const dirX = moveDirX / norm;
+      const dirZ = moveDirZ / norm;
 
-      const wadeMul = this.pos.y < WORLD.waterLevel + 0.05 ? 0.72 : 1.0;
-      this.pos.x += dx * dt * wadeMul;
-      this.pos.z += dz * dt * wadeMul;
+      // Detect uphill climbing on cliffs, peak, or volcano slopes
+      const aheadY = getSupportHeight(this.pos.x + dirX * 0.7, this.pos.z + dirZ * 0.7, this.pos.y);
+      const rise = aheadY - supportBefore;
+      climbIntent = !this.isSwimming && (slopeHere > 0.58 || rise > 0.42);
 
-      const targetYaw = Math.atan2(dx, dz);
+      let speed = input.running ? PLAYER.runSpeed : PLAYER.walkSpeed;
+      if (this.isSwimming) speed = PLAYER.swimSpeed || 5.2;
+      else if (climbIntent) speed = PLAYER.climbSpeed || 4.3;
+      else if (this.pos.y < WORLD.waterLevel + 0.05) speed *= 0.74;
+
+      const mag = Math.min(1, inputLen);
+      this.pos.x += dirX * speed * mag * dt;
+      this.pos.z += dirZ * speed * mag * dt;
+
+      const targetYaw = Math.atan2(dirX, dirZ);
       let deltaYaw = targetYaw - this.yaw;
       while (deltaYaw > Math.PI) deltaYaw -= Math.PI * 2;
       while (deltaYaw < -Math.PI) deltaYaw += Math.PI * 2;
       this.yaw += deltaYaw * Math.min(1, dt * 11);
     }
 
+    this.isClimbing = climbIntent && this.grounded;
+
+    // Island outer sea boundary
     const radial = Math.hypot(this.pos.x, this.pos.z);
     if (radial > WORLD.playableRadius) {
       const pull = WORLD.playableRadius / radial;
@@ -239,24 +282,77 @@ export class PlayerController {
       }
     }
 
-    const groundY = Math.max(WORLD.waterLevel - 0.32, getTerrainHeight(this.pos.x, this.pos.z));
-    if (input.jump && this.grounded) {
-      this.velY = PLAYER.jumpVelocity;
-      this.grounded = false;
-      audio?.playBounce();
+    const supportY = getSupportHeight(this.pos.x, this.pos.z, this.pos.y);
+    const swimSurfaceY = WORLD.waterLevel - 0.85;
+    this.isSwimming = supportY < WORLD.waterLevel - 0.52 && this.pos.y <= WORLD.waterLevel + 0.1;
+
+    if (this.isSwimming && !wasSwimming) {
+      audio?.playSplash();
     }
 
-    this.velY -= PLAYER.gravity * dt;
-    this.pos.y += this.velY * dt;
-    if (this.pos.y <= groundY) {
-      this.pos.y = groundY;
-      this.velY = 0;
-      this.grounded = true;
+    if (this.isSwimming) {
+      // Smooth buoyant swimming with gentle hop-out jump when pressing Space
+      if (input.jump) {
+        this.velY = PLAYER.jumpVelocity * 0.72;
+        this.isSwimming = false;
+        audio?.playSplash();
+      } else {
+        this.pos.y = THREE.MathUtils.lerp(this.pos.y, swimSurfaceY, Math.min(1, dt * 9));
+        this.velY = 0;
+        this.grounded = true;
+      }
     } else {
-      this.grounded = false;
+      if (input.jump && this.grounded) {
+        this.velY = this.isClimbing ? PLAYER.jumpVelocity * 0.92 : PLAYER.jumpVelocity;
+        this.grounded = false;
+        audio?.playBounce();
+      }
+
+      this.velY -= PLAYER.gravity * dt;
+      this.pos.y += this.velY * dt;
+      if (this.pos.y <= supportY) {
+        this.pos.y = supportY;
+        this.velY = 0;
+        this.grounded = true;
+      } else {
+        this.grounded = false;
+      }
     }
 
-    if (moving && this.grounded) {
+    // Procedural walk / swim / climb / idle animation
+    this.swimRing.visible = this.isSwimming;
+    if (this.isSwimming) {
+      const stroke = elapsed * (moving ? 6.5 : 2.6);
+      this.body.rotation.x = THREE.MathUtils.lerp(this.body.rotation.x, moving ? 0.55 : 0.18, dt * 8);
+      this.body.position.y = Math.sin(stroke) * 0.05;
+      this.leftArm.rotation.x = -1.3 + Math.sin(stroke) * 0.65;
+      this.rightArm.rotation.x = -1.3 + Math.sin(stroke) * 0.65;
+      this.leftLeg.rotation.x = 0.55 + Math.sin(stroke * 1.4) * 0.45;
+      this.rightLeg.rotation.x = 0.55 - Math.sin(stroke * 1.4) * 0.45;
+      this.swimRing.scale.setScalar(0.95 + Math.sin(elapsed * 4.5) * 0.15);
+      if (moving) {
+        this.stepTimer -= dt;
+        if (this.stepTimer <= 0) {
+          audio?.playSplash();
+          this.stepTimer = 0.72;
+        }
+      }
+    } else if (this.isClimbing && moving) {
+      this.walkCycle += dt * 9.0;
+      const s = Math.sin(this.walkCycle);
+      this.body.rotation.x = THREE.MathUtils.lerp(this.body.rotation.x, 0.28, dt * 10);
+      this.body.position.y = Math.abs(Math.cos(this.walkCycle)) * 0.06;
+      this.leftArm.rotation.x = -1.9 + s * 0.65;
+      this.rightArm.rotation.x = -1.9 - s * 0.65;
+      this.leftLeg.rotation.x = -s * 0.72;
+      this.rightLeg.rotation.x = s * 0.72;
+      this.stepTimer -= dt;
+      if (this.stepTimer <= 0) {
+        audio?.playStep();
+        this.stepTimer = 0.36;
+      }
+    } else if (moving && this.grounded) {
+      this.body.rotation.x = THREE.MathUtils.lerp(this.body.rotation.x, 0, dt * 10);
       const freq = input.running ? 11.5 : 8.2;
       this.walkCycle += dt * freq;
       const swing = Math.sin(this.walkCycle);
@@ -279,6 +375,7 @@ export class PlayerController {
         this.stepTimer = input.running ? 0.28 : 0.4;
       }
     } else {
+      this.body.rotation.x = THREE.MathUtils.lerp(this.body.rotation.x, 0, dt * 10);
       this.leftLeg.rotation.x = THREE.MathUtils.lerp(this.leftLeg.rotation.x, 0, dt * 10);
       this.rightLeg.rotation.x = THREE.MathUtils.lerp(this.rightLeg.rotation.x, 0, dt * 10);
       this.body.position.y = Math.sin(elapsed * 2.2) * 0.025;

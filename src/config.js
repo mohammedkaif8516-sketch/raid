@@ -22,10 +22,10 @@ export const GRAPHICS_PRESETS = {
     fireflyCount: 24,
     cloudCount: 7,
     treeLodDistance: 28,
-    terrainSegments: 72,
-    waterSegments: 24,
-    fogNear: 48,
-    fogFar: 120
+    terrainSegments: 96,
+    waterSegments: 28,
+    fogNear: 88,
+    fogFar: 240
   },
   medium: {
     id: 'medium',
@@ -39,10 +39,10 @@ export const GRAPHICS_PRESETS = {
     fireflyCount: 40,
     cloudCount: 12,
     treeLodDistance: 44,
-    terrainSegments: 104,
-    waterSegments: 36,
-    fogNear: 56,
-    fogFar: 145
+    terrainSegments: 136,
+    waterSegments: 38,
+    fogNear: 112,
+    fogFar: 290
   },
   high: {
     id: 'high',
@@ -56,16 +56,16 @@ export const GRAPHICS_PRESETS = {
     fireflyCount: 58,
     cloudCount: 16,
     treeLodDistance: 64,
-    terrainSegments: 132,
+    terrainSegments: 176,
     waterSegments: 48,
-    fogNear: 64,
-    fogFar: 165
+    fogNear: 132,
+    fogFar: 340
   }
 };
 
 export const WORLD = {
-  islandRadius: 62,
-  playableRadius: 50,
+  islandRadius: 136,
+  playableRadius: 146,
   waterLevel: -0.45,
   dayLengthSeconds: 300,
   startTimeOfDay: 0.34, // Warm golden morning/midday
@@ -81,7 +81,9 @@ export const WORLD = {
 
 export const PLAYER = {
   walkSpeed: 6.4,
-  runSpeed: 10.0,
+  runSpeed: 10.4,
+  swimSpeed: 5.4,
+  climbSpeed: 4.4,
   jumpVelocity: 7.6,
   gravity: 21.0,
   radius: 0.48,
@@ -132,7 +134,7 @@ export const FLIGHT = {
   descendSpeed: 8.6,
   glideSinkSpeed: 1.45,
   takeoffImpulse: 5.4,
-  maxAltitude: 36,
+  maxAltitude: 74,
   minWaterClearance: 1.25,
   staminaDrainPerSec: 22,
   climbStaminaDrain: 9,

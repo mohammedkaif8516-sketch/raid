@@ -1,16 +1,18 @@
-// @broodisle-phase3
-import { GRAPHICS_PRESETS, LIMITS, NEST_BUILD_COST } from '../config.js';
+// @broodisle-phase4
+import { GRAPHICS_PRESETS, LIMITS, NEST_BUILD_COST, WORLD } from '../config.js';
 import { ELEMENTS, getGrowthStage, getNextGrowthStage } from '../data/dragons.js';
 import { COLOR_PALETTES, HORN_STYLES, RARE_MUTATIONS, SIZE_GENES, TAIL_STYLES, WING_STYLES } from '../data/genes.js';
+import { FLOATING_PLATFORMS, LANDMARKS, WEATHER_TYPES } from '../data/landmarks.js';
 import { buildFamilyTree, previewOffspring } from '../systems/breeding.js';
-import { getEggConditionMultiplier } from '../entities/egg.js';
+import { getEggConditionMultiplier, isWildEggLocation } from '../entities/egg.js';
+import { getTerrainHeight } from '../world/terrain.js';
 
 const TUTORIAL_TEXT = [
   'Follow the golden light into the northwest meadow to find your first dragon egg.',
   'Carry the warm egg back to a Nest near your cottage or pond.',
   'Keep the egg cozy in the nest — tap Warm or use a Hearth Ember!',
   'Your hatchling is here! Feed, pet, play, or train it to help it grow.',
-  'Find the blue Lagoon Pond Egg by the western pond, raise two Adults, and open Sanctuary to breed!'
+  'Press M (or Map) to explore all 10 island regions, discover 7 elemental eggs, swim, climb & soar!'
 ];
 
 function formatTimeOfDay(t) {
@@ -27,13 +29,15 @@ export class HudManager {
     this.cb = callbacks;
     this.settingsOpen = false;
     this.sanctuaryOpen = false;
-    this.sanctuaryTab = 'breed'; // 'breed' | 'tree' | 'nests'
+    this.mapOpen = false;
+    this.sanctuaryTab = 'breed';
     this.parentAId = null;
     this.parentBId = null;
     this.treeDragonId = null;
     this.tutorialDismissed = false;
     this.touchControlsVisible = callbacks.isTouchDevice;
     this.resetArmed = false;
+    this.mapBaseCanvas = null;
 
     this._buildDom();
     this._bindJoystick();
@@ -44,11 +48,14 @@ export class HudManager {
       <div class="top-bar">
         <div class="pill-group hud-interactive">
           <div class="pill" id="hud-day">Day 1 · ☀️ Morning</div>
+          <div class="pill" id="hud-region">🏡 Home Village</div>
           <div class="pill" id="hud-inv">🍒 0 · ✨ 0 · 🪵 0 · 🪨 0</div>
         </div>
         <div class="pill-group hud-interactive">
-          <button class="icon-btn" id="btn-sanctuary" title="Breeding & Family Tree">🥚 Sanctuary</button>
-          <button class="icon-btn" id="btn-time-skip" title="Toggle Day / Fireflies Night">🌙 Night</button>
+          <button class="icon-btn" id="btn-map" title="Island Map (M)">🗺️ Map</button>
+          <button class="icon-btn" id="btn-sanctuary" title="Breeding & Family Tree (B)">🥚 Sanctuary</button>
+          <button class="icon-btn" id="btn-weather" title="Cycle Gentle Weather">☀️ Clear</button>
+          <button class="icon-btn" id="btn-time-skip" title="Toggle Day / Fireflies Night">✨ Night</button>
           <button class="icon-btn" id="btn-mute" title="Toggle Audio">🔊</button>
           <button class="icon-btn" id="btn-settings" title="Settings">⚙️</button>
         </div>
@@ -86,7 +93,7 @@ export class HudManager {
           <div id="companion-slot"></div>
         </div>
         <div class="controls-hint" id="controls-hint">
-          WASD Move · Space Jump · Drag Orbit · Scroll Zoom · E Interact · R Ride · B Sanctuary
+          WASD Move · Space Jump · Drag Orbit · E Interact · R Ride · B Sanctuary · M Map
         </div>
       </div>
 
@@ -104,6 +111,28 @@ export class HudManager {
             <button class="touch-circle flight-sm accent" id="touch-flight-boost">Boost</button>
             <button class="touch-circle flight-sm" id="touch-flight-down">Dive</button>
             <button class="touch-circle flight-sm" id="touch-flight-land">Land</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-backdrop hud-interactive hidden" id="map-modal">
+        <div class="modal-card modal-map">
+          <div class="modal-header-row">
+            <h3 class="modal-title" style="margin:0;">🗺️ Broodisle Atlas</h3>
+            <span class="stage-pill" id="map-discovered-count">1 / 10 Discovered</span>
+            <button class="icon-btn" id="btn-close-map" style="min-height:34px; padding:4px 12px;">Close</button>
+          </div>
+          <div class="map-layout">
+            <div class="map-canvas-wrap">
+              <canvas id="island-map-canvas" width="320" height="320"></canvas>
+              <div class="map-legend">
+                <span>▲ You</span>
+                <span>🥚 Wild Egg</span>
+                <span>🪺 Nest</span>
+                <span>🐉 Dragon</span>
+              </div>
+            </div>
+            <div class="landmark-list" id="landmark-list"></div>
           </div>
         </div>
       </div>
@@ -153,8 +182,10 @@ export class HudManager {
     `;
 
     this.elDay = this.root.querySelector('#hud-day');
+    this.elRegion = this.root.querySelector('#hud-region');
     this.elInv = this.root.querySelector('#hud-inv');
     this.elMute = this.root.querySelector('#btn-mute');
+    this.elWeather = this.root.querySelector('#btn-weather');
     this.elTimeSkip = this.root.querySelector('#btn-time-skip');
     this.elTutorial = this.root.querySelector('#tutorial-banner');
     this.elTutorialText = this.root.querySelector('#tutorial-text');
@@ -166,6 +197,10 @@ export class HudManager {
     this.elSettings = this.root.querySelector('#settings-modal');
     this.elSanctuary = this.root.querySelector('#sanctuary-modal');
     this.elSanctuaryBody = this.root.querySelector('#sanctuary-body');
+    this.elMapModal = this.root.querySelector('#map-modal');
+    this.elMapCanvas = this.root.querySelector('#island-map-canvas');
+    this.elMapCount = this.root.querySelector('#map-discovered-count');
+    this.elLandmarkList = this.root.querySelector('#landmark-list');
     this.elTouchLayer = this.root.querySelector('#touch-layer');
     this.elToggleTouch = this.root.querySelector('#btn-toggle-touch');
     this.elResetBtn = this.root.querySelector('#btn-reset-save');
@@ -179,7 +214,14 @@ export class HudManager {
     this.elTouchFlight = this.root.querySelector('#touch-flight-actions');
 
     this.elMute.addEventListener('click', () => this.cb.onToggleMute());
+    this.elWeather.addEventListener('click', () => this.cb.onCycleWeather());
     this.elTimeSkip.addEventListener('click', () => this.cb.onToggleDayNight());
+    this.root.querySelector('#btn-map').addEventListener('click', () => this.toggleMap(true));
+    this.root.querySelector('#btn-close-map').addEventListener('click', () => this.toggleMap(false));
+    this.elMapModal.addEventListener('click', (e) => {
+      if (e.target === this.elMapModal) this.toggleMap(false);
+    });
+
     this.root.querySelector('#btn-sanctuary').addEventListener('click', () => this.toggleSanctuary(true));
     this.root.querySelector('#btn-close-sanctuary').addEventListener('click', () => this.toggleSanctuary(false));
     this.elSanctuary.addEventListener('click', (e) => {
@@ -250,6 +292,7 @@ export class HudManager {
       this.elResetBtn.textContent = 'Reset Save';
       this.toggleSettings(false);
       this.toggleSanctuary(false);
+      this.toggleMap(false);
       this.tutorialDismissed = false;
       this.cb.onResetSave();
     });
@@ -303,7 +346,19 @@ export class HudManager {
   toggleSanctuary(open) {
     this.sanctuaryOpen = open;
     this.elSanctuary.classList.toggle('hidden', !open);
-    if (open) this.cb.onRequestRender();
+    if (open) {
+      this.toggleMap(false);
+      this.cb.onRequestRender();
+    }
+  }
+
+  toggleMap(open) {
+    this.mapOpen = open;
+    this.elMapModal.classList.toggle('hidden', !open);
+    if (open) {
+      this.toggleSanctuary(false);
+      this.cb.onRequestRender();
+    }
   }
 
   showToast(message) {
@@ -323,7 +378,194 @@ export class HudManager {
     this.elPrompt.classList.remove('hidden');
   }
 
-  render(state, flightInfo = null, nightFactor = 0) {
+  _buildCachedTerrainMap() {
+    if (this.mapBaseCanvas) return this.mapBaseCanvas;
+    const size = 320;
+    const off = document.createElement('canvas');
+    off.width = size;
+    off.height = size;
+    const ctx = off.getContext('2d');
+    const img = ctx.createImageData(size, size);
+    const range = WORLD.islandRadius * 1.18;
+
+    for (let py = 0; py < size; py++) {
+      const wz = ((py / size) * 2 - 1) * range;
+      for (let px = 0; px < size; px++) {
+        const wx = ((px / size) * 2 - 1) * range;
+        const h = getTerrainHeight(wx, wz);
+        let r = 68, g = 178, b = 204;
+
+        if (h >= WORLD.waterLevel) {
+          if (h < WORLD.waterLevel + 0.85 || (wz > 80 && h < 2.2)) {
+            r = 240; g = 216; b = 158; // Beach sand
+          } else if (Math.hypot(wx - 68, wz + 74) < 34 && h > 5) {
+            r = 112; g = 88; b = 84; // Volcano basalt
+            if (Math.hypot(wx - 68, wz + 74) < 9.5) { r = 242; g = 118; b = 62; }
+          } else if (Math.hypot(wx + 8, wz + 94) < 38 && h > 9) {
+            r = 236; g = 246; b = 255; // Snowy peak
+          } else if (Math.hypot(wx + 54, wz + 40) < 34) {
+            r = 82; g = 148; b = 84; // Whispering Forest
+          } else {
+            r = 134; g = 194; b = 100; // Lush meadow
+          }
+          // Subtle topographic contour shading
+          const band = Math.floor(h / 4) * 5;
+          r = Math.min(255, r + band);
+          g = Math.min(255, g + band);
+          b = Math.min(255, b + band);
+        } else if (h > WORLD.waterLevel - 1.2) {
+          r = 98; g = 202; b = 218; // Shallow turquoise surf
+        }
+
+        const idx = (py * size + px) * 4;
+        img.data[idx] = r;
+        img.data[idx + 1] = g;
+        img.data[idx + 2] = b;
+        img.data[idx + 3] = 255;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+
+    // Draw subtle outlines of Floating Sky Rocks on map
+    const toMap = (v) => ((v / range) * 0.5 + 0.5) * size;
+    ctx.fillStyle = 'rgba(255, 245, 200, 0.72)';
+    ctx.strokeStyle = '#d99a3c';
+    ctx.lineWidth = 1.5;
+    for (const plat of FLOATING_PLATFORMS) {
+      ctx.beginPath();
+      ctx.arc(toMap(plat.x), toMap(plat.z), Math.max(4, (plat.radius / range) * size * 0.5), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    this.mapBaseCanvas = off;
+    return off;
+  }
+
+  _renderMapModal(state, worldMeta) {
+    const discovered = new Set(state.world.discoveredLandmarks || ['home_village']);
+    this.elMapCount.textContent = `${discovered.size} / ${LANDMARKS.length} Discovered`;
+
+    const canvas = this.elMapCanvas;
+    const ctx = canvas.getContext('2d');
+    const size = canvas.width;
+    const range = WORLD.islandRadius * 1.18;
+    const toMap = (v) => ((v / range) * 0.5 + 0.5) * size;
+
+    ctx.drawImage(this._buildCachedTerrainMap(), 0, 0);
+
+    // Compass letters
+    ctx.fillStyle = 'rgba(67, 47, 33, 0.72)';
+    ctx.font = 'bold 11px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('N', size / 2, 14);
+    ctx.fillText('S', size / 2, size - 6);
+    ctx.fillText('W', 12, size / 2 + 4);
+    ctx.fillText('E', size - 12, size / 2 + 4);
+
+    // Nests
+    for (const nest of state.world.nests || []) {
+      const nx = toMap(nest.x);
+      const nz = toMap(nest.z);
+      ctx.fillStyle = '#fff5d6';
+      ctx.strokeStyle = '#9e6a38';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(nx, nz, 4.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Uncollected wild eggs
+    for (const egg of state.eggs || []) {
+      if (egg.hatched || !isWildEggLocation(egg.location)) continue;
+      let ex = WORLD.eggSpawnPosition.x;
+      let ez = WORLD.eggSpawnPosition.z;
+      if (egg.location === 'pond') {
+        ex = WORLD.pondEggSpawnPosition.x;
+        ez = WORLD.pondEggSpawnPosition.z;
+      } else if (egg.spawnPos) {
+        ex = egg.spawnPos.x;
+        ez = egg.spawnPos.z;
+      }
+      const mx = toMap(ex);
+      const mz = toMap(ez);
+      ctx.fillStyle = ELEMENTS[egg.element]?.accent || '#ffe066';
+      ctx.strokeStyle = '#5c3c28';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(mx, mz, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Landmarks
+    for (const lm of LANDMARKS) {
+      const lx = toMap(lm.x);
+      const lz = toMap(lm.z);
+      const isDisc = discovered.has(lm.id);
+      ctx.fillStyle = isDisc ? lm.color : 'rgba(67, 47, 33, 0.55)';
+      ctx.strokeStyle = '#fffdf8';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(lx, lz, isDisc ? 6.5 : 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Dragons
+    for (const d of state.dragons || []) {
+      if (!d.pos) continue;
+      const dx = toMap(d.pos.x);
+      const dz = toMap(d.pos.z);
+      ctx.fillStyle = COLOR_PALETTES[d.genes?.paletteId]?.primary || '#ef6a42';
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(dx, dz, 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Player heading arrow
+    const px = toMap(worldMeta?.playerX ?? state.player.pos.x);
+    const pz = toMap(worldMeta?.playerZ ?? state.player.pos.z);
+    const yaw = worldMeta?.playerYaw ?? state.player.yaw ?? 0;
+    ctx.save();
+    ctx.translate(px, pz);
+    ctx.rotate(-yaw + Math.PI);
+    ctx.fillStyle = '#e75a3e';
+    ctx.strokeStyle = '#fffdf8';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(0, -8);
+    ctx.lineTo(6, 6);
+    ctx.lineTo(0, 3);
+    ctx.lineTo(-6, 6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    // Landmark list with one-tap Fast Travel for discovered regions
+    this.elLandmarkList.innerHTML = LANDMARKS.map((lm) => {
+      const isDisc = discovered.has(lm.id);
+      const isHere = worldMeta?.biomeId === lm.id;
+      return `<div class="landmark-row ${isHere ? 'here' : ''}">
+        <div>
+          <div class="landmark-name">${lm.icon} ${isDisc ? lm.name : 'Undiscovered Region'} ${isHere ? '<span class="stage-pill">Here</span>' : ''}</div>
+          <div class="tree-sub">${isDisc ? lm.description : 'Explore Broodisle to reveal this landmark.'}</div>
+        </div>
+        ${isDisc ? `<button class="order-toggle" data-travel="${lm.id}">Travel</button>` : '<span class="tree-sub">🔒</span>'}
+      </div>`;
+    }).join('');
+
+    this.elLandmarkList.querySelectorAll('[data-travel]').forEach((btn) => {
+      btn.addEventListener('click', () => this.cb.onFastTravel(btn.dataset.travel));
+    });
+  }
+
+  render(state, flightInfo = null, nightFactor = 0, worldMeta = null) {
     const isFlying = Boolean(flightInfo && flightInfo.active);
     this.elFlightHud.classList.toggle('hidden', !isFlying);
     this.elTouchGround.classList.toggle('hidden', isFlying);
@@ -334,13 +576,21 @@ export class HudManager {
       this.elFlightAlt.textContent = `Alt ${flightInfo.altitude}m`;
       this.elFlightStaminaFill.style.width = `${flightInfo.stamina}%`;
       this.elFlightStaminaVal.textContent = String(flightInfo.stamina);
-      this.elControlsHint.textContent = 'WASD Steer · Space Climb · C Descend · Shift Boost · Drag Look · R Land';
+      this.elControlsHint.textContent = 'WASD Steer · Space Climb · C Descend · Shift Boost · Drag Look · R Land · M Map';
     } else {
-      this.elControlsHint.textContent = 'WASD Move · Space Jump · Drag Orbit · E Interact · R Ride · B Sanctuary';
+      this.elControlsHint.textContent = 'WASD Move · Space Jump · Drag Orbit · E Interact · R Ride · B Sanctuary · M Map';
     }
 
     this.elDay.textContent = `Day ${state.world.day} · ${formatTimeOfDay(state.world.timeOfDay)}`;
-    this.elTimeSkip.textContent = nightFactor > 0.35 ? '☀️ Morning' : '✨ Night';
+    this.elTimeSkip.textContent = nightFactor > 0.35 ? '☀️ Day' : '✨ Night';
+
+    const wSpec = WEATHER_TYPES.find((w) => w.id === state.world.weather) || WEATHER_TYPES[0];
+    this.elWeather.textContent = `${nightFactor > 0.35 ? wSpec.nightIcon : wSpec.icon} ${nightFactor > 0.35 ? wSpec.nightName : wSpec.name}`;
+
+    const lm = LANDMARKS.find((l) => l.id === (worldMeta?.biomeId || 'home_village')) || LANDMARKS[0];
+    const modeTag = worldMeta?.moveMode && worldMeta.moveMode !== 'Walking' ? ` · ${worldMeta.moveMode}` : '';
+    this.elRegion.textContent = `${lm.icon} ${lm.name}${modeTag}`;
+
     const inv = state.player.inventory;
     this.elInv.textContent = `🍒 ${inv.sunberry || 0} · ✨ ${inv.warm_ember || 0} · 🪵 ${inv.driftwood || 0} · 🪨 ${inv.meadow_stone || 0}`;
     this.elMute.textContent = state.settings.muted ? '🔇' : '🔊';
@@ -356,7 +606,6 @@ export class HudManager {
       this.elTutorial.classList.add('hidden');
     }
 
-    // Roster strip when owning 1+ dragons
     if (state.dragons.length > 0) {
       this.elRoster.innerHTML = state.dragons
         .map((d) => {
@@ -374,7 +623,6 @@ export class HudManager {
       this.elRoster.innerHTML = '';
     }
 
-    // Companion card: active incubating egg if no dragon yet, or selected dragon + mini egg pill
     const activeDragon = state.dragons.find((d) => d.id === state.selectedDragonId) || state.dragons[0] || null;
     const nestingEggs = state.eggs.filter((e) => !e.hatched && e.location === 'nest');
 
@@ -386,9 +634,8 @@ export class HudManager {
       this.elCompanion.innerHTML = '';
     }
 
-    if (this.sanctuaryOpen) {
-      this._renderSanctuary(state, nightFactor);
-    }
+    if (this.sanctuaryOpen) this._renderSanctuary(state, nightFactor);
+    if (this.mapOpen) this._renderMapModal(state, worldMeta);
   }
 
   _renderEggCard(egg, inv, nests, nightFactor) {
@@ -512,7 +759,7 @@ export class HudManager {
         this.elSanctuaryBody.innerHTML = `
           <div class="empty-note">
             Hatch at least <strong>2 dragons</strong> and train them to <strong>Adult (260 XP)</strong> to breed!<br/>
-            Tip: Look for the blue <strong>Lagoon Pond Egg</strong> shimmering on the western pond shore.
+            Tip: Open <strong>🗺️ Map</strong> to find wild elemental eggs across the pond, forest, cliffs, caves, snowy peak &amp; floating sky rocks!
           </div>
         `;
         return;
@@ -533,45 +780,27 @@ export class HudManager {
 
       const makeOptions = (selectedId) =>
         dragons
-          .map((d) => {
-            const st = getGrowthStage(d.xp).name;
-            const el = ELEMENTS[d.element]?.name || d.element;
-            return `<option value="${d.id}" ${d.id === selectedId ? 'selected' : ''}>${d.name} (${el} · ${st} · Gen ${d.generation || 1})</option>`;
-          })
+          .map((d) => `<option value="${d.id}" ${d.id === selectedId ? 'selected' : ''}>${d.name} (${ELEMENTS[d.element]?.name || d.element} · ${getGrowthStage(d.xp).name} · Gen ${d.generation || 1})</option>`)
           .join('');
 
       const renderChips = (list, limit = 3) =>
         list
           .slice(0, limit)
           .map(
-            (item) => `<span class="trait-chip">
-              ${item.color ? `<span class="swatch-dot" style="background:${item.color}"></span>` : ''}
-              ${item.name} <strong>${item.pct}%</strong>
-            </span>`
+            (item) => `<span class="trait-chip">${item.color ? `<span class="swatch-dot" style="background:${item.color}"></span>` : ''}${item.name} <strong>${item.pct}%</strong></span>`
           )
           .join('');
 
       let statusBanner = '';
-      if (!preview.valid) {
-        statusBanner = `<div class="warn-box">⚠️ ${preview.reason}</div>`;
-      } else if (!freeNest) {
-        statusBanner = `<div class="warn-box">🪺 All nests are occupied! Hatch an egg or build a new nest in the Nests tab.</div>`;
-      } else if (atDragonCap) {
-        statusBanner = `<div class="warn-box">🐉 Island dragon cap (${LIMITS.maxDragons}) reached (editable in src/config.js).</div>`;
-      } else {
-        statusBanner = `<div class="ok-box">✨ Compatible pair! Egg will be placed in <strong>${freeNest.name}</strong>.</div>`;
-      }
+      if (!preview.valid) statusBanner = `<div class="warn-box">⚠️ ${preview.reason}</div>`;
+      else if (!freeNest) statusBanner = `<div class="warn-box">🪺 All nests are occupied! Hatch an egg or build a new nest.</div>`;
+      else if (atDragonCap) statusBanner = `<div class="warn-box">🐉 Island dragon cap (${LIMITS.maxDragons}) reached (editable in src/config.js).</div>`;
+      else statusBanner = `<div class="ok-box">✨ Compatible pair! Egg will be placed in <strong>${freeNest.name}</strong>.</div>`;
 
       this.elSanctuaryBody.innerHTML = `
         <div class="breed-selectors">
-          <div>
-            <label class="setting-label">Parent 1</label>
-            <select id="sel-parent-a" class="warm-select">${makeOptions(this.parentAId)}</select>
-          </div>
-          <div>
-            <label class="setting-label">Parent 2</label>
-            <select id="sel-parent-b" class="warm-select">${makeOptions(this.parentBId)}</select>
-          </div>
+          <div><label class="setting-label">Parent 1</label><select id="sel-parent-a" class="warm-select">${makeOptions(this.parentAId)}</select></div>
+          <div><label class="setting-label">Parent 2</label><select id="sel-parent-b" class="warm-select">${makeOptions(this.parentBId)}</select></div>
         </div>
         ${statusBanner}
         <div class="preview-card">
@@ -581,7 +810,7 @@ export class HudManager {
           <div class="preview-row"><span>Wings</span><div class="chip-wrap">${renderChips(preview.wings, 2)}</div></div>
           <div class="preview-row"><span>Horns</span><div class="chip-wrap">${renderChips(preview.horns, 2)}</div></div>
           <div class="preview-row"><span>Tail & Size</span><div class="chip-wrap">${renderChips(preview.tails, 2)} ${renderChips(preview.sizes, 2)}</div></div>
-          <div class="preview-row"><span>Rare Mutation</span><div class="chip-wrap"><span class="trait-chip">⭐ ${preview.mutationPct}% chance (Speckles / Golden Crest / Iridescent)</span></div></div>
+          <div class="preview-row"><span>Rare Mutation</span><div class="chip-wrap"><span class="trait-chip">⭐ ${preview.mutationPct}% chance</span></div></div>
         </div>
         <button class="action-btn primary" id="btn-confirm-breed" style="width:100%; margin-top:10px;" ${!preview.valid || !freeNest || atDragonCap ? 'disabled' : ''}>
           💞 Breed Pair & Lay Egg
@@ -614,11 +843,7 @@ export class HudManager {
         if (!d) return `<div class="tree-node muted"><small>${label}</small><div>Wild Origin</div></div>`;
         const pal = d.genes ? COLOR_PALETTES[d.genes.paletteId]?.primary : '#c9b79c';
         const el = ELEMENTS[d.element]?.name || 'Wild';
-        return `<div class="tree-node">
-          <small>${label}</small>
-          <div><span class="swatch-dot" style="background:${pal}"></span><strong>${d.name}</strong></div>
-          <div class="tree-sub">${el}${d.genes?.mutation ? ' · ⭐' : ''}</div>
-        </div>`;
+        return `<div class="tree-node"><small>${label}</small><div><span class="swatch-dot" style="background:${pal}"></span><strong>${d.name}</strong></div><div class="tree-sub">${el}${d.genes?.mutation ? ' · ⭐' : ''}</div></div>`;
       };
 
       const gpList = [...(tree.grandparents[0] || []), ...(tree.grandparents[1] || [])];
@@ -652,10 +877,7 @@ export class HudManager {
         .map((n) => {
           const egg = state.eggs.find((e) => !e.hatched && e.location === 'nest' && e.nestId === n.id);
           const status = egg ? `🥚 ${egg.name} (${Math.round(egg.progress * 100)}%)` : 'Empty & Ready';
-          return `<div class="nest-row">
-            <div><strong>${n.name}</strong> <span class="stage-pill">${n.kind}</span></div>
-            <div class="tree-sub">${status}</div>
-          </div>`;
+          return `<div class="nest-row"><div><strong>${n.name}</strong> <span class="stage-pill">${n.kind}</span></div><div class="tree-sub">${status}</div></div>`;
         })
         .join('');
 

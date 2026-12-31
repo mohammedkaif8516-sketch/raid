@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { DRAGON, WORLD } from '../config.js';
 import { ELEMENTS, getGrowthStage, TEMPERAMENTS } from '../data/dragons.js';
 import { getPaletteForGenes, HORN_STYLES, SIZE_GENES, WING_STYLES } from '../data/genes.js';
-import { getTerrainHeight } from '../world/terrain.js';
+import { getSupportHeight, getTerrainHeight } from '../world/terrain.js';
 
 export class DragonEntity {
   constructor(record, shadowsEnabled, followIndex = 0) {
@@ -560,7 +560,7 @@ export class DragonEntity {
       }
     }
 
-    const groundY = Math.max(WORLD.waterLevel + 0.08, getTerrainHeight(this.pos.x, this.pos.z));
+    const groundY = Math.max(WORLD.waterLevel + 0.08, getSupportHeight(this.pos.x, this.pos.z, this.pos.y));
     this.pos.y = THREE.MathUtils.lerp(this.pos.y, groundY, Math.min(1, dt * 12));
     r.pos = { x: Number(this.pos.x.toFixed(2)), z: Number(this.pos.z.toFixed(2)) };
 

@@ -1,6 +1,7 @@
-// @broodisle-phase3
+// @broodisle-phase4
 import * as THREE from 'three';
 import { WORLD } from '../config.js';
+import { WEATHER_TYPES } from '../data/landmarks.js';
 import { getTerrainHeight, getPathFactor, isInPond } from './terrain.js';
 
 function mulberry32(seed) {
@@ -14,7 +15,6 @@ function mulberry32(seed) {
   };
 }
 
-// Soft organic radial glow texture for realistic night fireflies (gentle warmth, zero harsh glare)
 function createFireflyGlowTexture() {
   const size = 64;
   const c = document.createElement('canvas');
@@ -33,7 +33,6 @@ function createFireflyGlowTexture() {
   return tex;
 }
 
-// Multi-blade crossed grass tuft geometry (replaces single cones for plush storybook meadow)
 function createGrassTuftGeometry() {
   const positions = [];
   const normals = [];
@@ -56,12 +55,10 @@ function createGrassTuftGeometry() {
     const tipX = -sa * b.tilt;
     const tipZ = ca * b.tilt;
 
-    // Front + Back triangle so tuft reads cleanly from any camera angle
-    const tris = [
+    for (const tri of [
       [[xL, 0, zL, rootCol], [xR, 0, zR, rootCol], [tipX, b.h, tipZ, tipCol]],
       [[xR, 0, zR, rootCol], [xL, 0, zL, rootCol], [tipX, b.h, tipZ, tipCol]]
-    ];
-    for (const tri of tris) {
+    ]) {
       for (const [vx, vy, vz, col] of tri) {
         positions.push(vx, vy, vz);
         normals.push(0, 1, 0);
@@ -76,7 +73,6 @@ function createGrassTuftGeometry() {
   return geo;
 }
 
-// Sculpted two-lobe butterfly wing (replaces rectangular planes)
 function createButterflyWingGeometry() {
   const shape = new THREE.Shape();
   shape.moveTo(0, 0);
@@ -95,14 +91,13 @@ export function createEnvironment(scene, preset) {
 
   scene.fog = new THREE.Fog('#f7dfc0', preset.fogNear, preset.fogFar);
 
-  // Gradient storybook sky dome
   const skyUniforms = {
     uTopColor: { value: new THREE.Color('#6db8eb') },
     uHorizonColor: { value: new THREE.Color('#ffe4b5') },
     uBottomColor: { value: new THREE.Color('#d8e8d4') }
   };
 
-  const skyGeo = new THREE.SphereGeometry(225, 24, 16);
+  const skyGeo = new THREE.SphereGeometry(460, 24, 16);
   const skyMat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
@@ -132,13 +127,13 @@ export function createEnvironment(scene, preset) {
   group.add(new THREE.Mesh(skyGeo, skyMat));
   disposables.push(skyGeo, skyMat);
 
-  // Twinkling night starfield dome
-  const starCount = 260;
+  // Starfield
+  const starCount = 300;
   const starPos = new Float32Array(starCount * 3);
   for (let i = 0; i < starCount; i++) {
     const theta = rand() * Math.PI * 2;
     const phi = Math.acos(0.14 + rand() * 0.86);
-    const r = 195;
+    const r = 410;
     starPos[i * 3] = r * Math.sin(phi) * Math.cos(theta);
     starPos[i * 3 + 1] = r * Math.cos(phi);
     starPos[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
@@ -147,7 +142,7 @@ export function createEnvironment(scene, preset) {
   starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
   const starMat = new THREE.PointsMaterial({
     color: '#fff5d6',
-    size: 1.55,
+    size: 2.2,
     transparent: true,
     opacity: 0,
     fog: false,
@@ -157,30 +152,27 @@ export function createEnvironment(scene, preset) {
   group.add(stars);
   disposables.push(starGeo, starMat);
 
-  // Warm Sun & Luminous Moon discs
-  const sunGeo = new THREE.SphereGeometry(7.2, 16, 12);
+  // Sun & Moon
+  const sunGeo = new THREE.SphereGeometry(12, 16, 12);
   const sunMat = new THREE.MeshBasicMaterial({ color: '#fff3c4', fog: false });
   const sunMesh = new THREE.Mesh(sunGeo, sunMat);
-  group.add(sunMesh);
-
-  const moonGeo = new THREE.SphereGeometry(5.6, 16, 12);
+  const moonGeo = new THREE.SphereGeometry(9, 16, 12);
   const moonMat = new THREE.MeshBasicMaterial({ color: '#eef4ff', fog: false });
   const moonMesh = new THREE.Mesh(moonGeo, moonMat);
-  group.add(moonMesh);
+  group.add(sunMesh, moonMesh);
   disposables.push(sunGeo, sunMat, moonGeo, moonMat);
 
-  // Lighting
   const hemiLight = new THREE.HemisphereLight('#fff2d6', '#6b9656', 0.94);
   group.add(hemiLight);
 
   const sunLight = new THREE.DirectionalLight('#ffe4b0', 1.75);
-  sunLight.position.set(36, 44, 24);
+  sunLight.position.set(48, 62, 34);
   sunLight.castShadow = preset.shadowsEnabled;
   if (preset.shadowsEnabled) {
     sunLight.shadow.mapSize.set(preset.shadowMapSize, preset.shadowMapSize);
     sunLight.shadow.camera.near = 6;
-    sunLight.shadow.camera.far = 145;
-    const d = 48;
+    sunLight.shadow.camera.far = 210;
+    const d = 62;
     sunLight.shadow.camera.left = -d;
     sunLight.shadow.camera.right = d;
     sunLight.shadow.camera.top = d;
@@ -189,8 +181,9 @@ export function createEnvironment(scene, preset) {
     sunLight.shadow.normalBias = 0.03;
   }
   group.add(sunLight);
+  group.add(sunLight.target);
 
-  // Soft storybook clouds
+  // High storybook clouds drifting across the full island
   const clouds = [];
   const cloudGeo = new THREE.IcosahedronGeometry(1, 1);
   const cloudMat = new THREE.MeshStandardMaterial({
@@ -201,25 +194,25 @@ export function createEnvironment(scene, preset) {
   });
   disposables.push(cloudGeo, cloudMat);
 
-  for (let i = 0; i < preset.cloudCount; i++) {
+  for (let i = 0; i < preset.cloudCount + 6; i++) {
     const cloud = new THREE.Group();
     const puffs = 3 + Math.floor(rand() * 3);
     for (let p = 0; p < puffs; p++) {
       const puff = new THREE.Mesh(cloudGeo, cloudMat);
-      const s = 1.6 + rand() * 1.9;
-      puff.scale.set(s * 1.38, s * 0.7, s);
-      puff.position.set((p - puffs * 0.5) * 2.1, (rand() - 0.5) * 0.65, (rand() - 0.5) * 1.2);
+      const s = 2.4 + rand() * 2.8;
+      puff.scale.set(s * 1.4, s * 0.68, s);
+      puff.position.set((p - puffs * 0.5) * 3.0, (rand() - 0.5) * 0.9, (rand() - 0.5) * 1.8);
       cloud.add(puff);
     }
     const angle = rand() * Math.PI * 2;
-    const radius = 18 + rand() * 75;
-    cloud.position.set(Math.cos(angle) * radius, 22 + rand() * 13, Math.sin(angle) * radius);
-    cloud.userData = { speed: 0.5 + rand() * 0.7, baseY: cloud.position.y, phase: rand() * 6.28 };
+    const radius = 24 + rand() * 175;
+    cloud.position.set(Math.cos(angle) * radius, 46 + rand() * 22, Math.sin(angle) * radius);
+    cloud.userData = { speed: 0.65 + rand() * 0.85, baseY: cloud.position.y, phase: rand() * 6.28 };
     group.add(cloud);
     clouds.push(cloud);
   }
 
-  // Overhauled Trees (layered highlight crowns + root flare + LOD)
+  // Island-wide Trees (concentrated in meadow ring & Whispering Forest, respecting Volcano/Peak/Beach)
   const trunkGeo = new THREE.CylinderGeometry(0.2, 0.39, 2.3, 7);
   const rootGeo = new THREE.ConeGeometry(0.55, 0.65, 6);
   const trunkMat = new THREE.MeshStandardMaterial({ color: '#865938', roughness: 0.94, flatShading: true });
@@ -230,7 +223,7 @@ export function createEnvironment(scene, preset) {
   const canopyMats = [
     new THREE.MeshStandardMaterial({ color: '#5da655', roughness: 0.86, flatShading: true }),
     new THREE.MeshStandardMaterial({ color: '#78be5e', roughness: 0.86, flatShading: true }),
-    new THREE.MeshStandardMaterial({ color: '#4c9152', roughness: 0.86, flatShading: true }),
+    new THREE.MeshStandardMaterial({ color: '#3f8048', roughness: 0.86, flatShading: true }),
     new THREE.MeshStandardMaterial({ color: '#eba650', roughness: 0.86, flatShading: true })
   ];
   const crownTopMat = new THREE.MeshStandardMaterial({ color: '#9ed46e', roughness: 0.85, flatShading: true });
@@ -238,36 +231,49 @@ export function createEnvironment(scene, preset) {
 
   let placedTrees = 0;
   let attempts = 0;
-  while (placedTrees < 48 && attempts < 500) {
+  const maxTrees = preset.id === 'low' ? 78 : preset.id === 'medium' ? 112 : 145;
+  while (placedTrees < maxTrees && attempts < 1400) {
     attempts++;
-    const angle = rand() * Math.PI * 2;
-    const radius = 12.2 + rand() * (WORLD.playableRadius - 11.5);
-    const x = Math.cos(angle) * radius;
-    const z = Math.sin(angle) * radius;
+    let x, z;
+    if (placedTrees < maxTrees * 0.45) {
+      // Dense Whispering Forest cluster
+      const a = rand() * Math.PI * 2;
+      const r = 4 + Math.sqrt(rand()) * 36;
+      x = -54 + Math.cos(a) * r;
+      z = -40 + Math.sin(a) * r;
+    } else {
+      const a = rand() * Math.PI * 2;
+      const r = 13 + Math.sqrt(rand()) * 112;
+      x = Math.cos(a) * r;
+      z = Math.sin(a) * r;
+    }
 
-    if (Math.hypot(x, z) < 12.4) continue;
+    if (Math.hypot(x, z) < 12.6) continue;
     if (Math.hypot(x - WORLD.nestPosition.x, z - WORLD.nestPosition.z) < 6.8) continue;
     if (Math.hypot(x - WORLD.eggSpawnPosition.x, z - WORLD.eggSpawnPosition.z) < 6.2) continue;
     if (Math.hypot(x - WORLD.sanctuaryPosition.x, z - WORLD.sanctuaryPosition.z) < 6.6) continue;
-    if (Math.hypot(x - WORLD.pondEggSpawnPosition.x, z - WORLD.pondEggSpawnPosition.z) < 4.5) continue;
+    if (Math.hypot(x - 68, z + 74) < 36) continue; // Keep Ember Volcano clear
+    if (Math.hypot(x + 8, z + 94) < 28) continue; // Frostcrown Peak uses snow pines
+    if (Math.hypot(x - 56, z - 56) < 14) continue; // Starlight Caves entrance
+    if (z > 74 && Math.abs(x - 4) < 42) continue; // Beach uses palm trees
     if (isInPond(x, z) || Math.hypot(x - WORLD.pondCenter.x, z - WORLD.pondCenter.z) < WORLD.pondRadius + 2.4) continue;
     if (getPathFactor(x, z) > 0.14) continue;
 
     const y = getTerrainHeight(x, z);
-    if (y < WORLD.waterLevel + 0.85) continue;
-    if (colliders.some((c) => Math.hypot(x - c.x, z - c.z) < 4.3)) continue;
+    if (y < WORLD.waterLevel + 1.0 || y > 10.5) continue;
+    if (colliders.some((c) => Math.hypot(x - c.x, z - c.z) < 4.5)) continue;
 
     const lod = new THREE.LOD();
-    const isPine = rand() < 0.35;
-    const matIdx = rand() < 0.16 ? 3 : Math.floor(rand() * 3);
+    const inForest = Math.hypot(x + 54, z + 40) < 38;
+    const isPine = inForest ? rand() < 0.65 : rand() < 0.35;
+    const matIdx = !inForest && rand() < 0.15 ? 3 : inForest ? 2 : Math.floor(rand() * 3);
     const cMat = canopyMats[matIdx];
-    const scale = 0.86 + rand() * 0.56;
+    const scale = (inForest ? 1.05 : 0.86) + rand() * 0.62;
 
     const hi = new THREE.Group();
     const trunk = new THREE.Mesh(trunkGeo, trunkMat);
     trunk.position.y = 1.1;
     trunk.castShadow = preset.shadowsEnabled;
-    trunk.receiveShadow = true;
     const root = new THREE.Mesh(rootGeo, trunkMat);
     root.position.y = 0.3;
     hi.add(trunk, root);
@@ -279,7 +285,6 @@ export function createEnvironment(scene, preset) {
       const c2 = new THREE.Mesh(pineGeoHi, cMat);
       c2.position.y = 3.55;
       c2.scale.setScalar(0.76);
-      c2.castShadow = preset.shadowsEnabled;
       const c3 = new THREE.Mesh(pineGeoHi, matIdx === 3 ? cMat : crownTopMat);
       c3.position.y = 4.45;
       c3.scale.setScalar(0.48);
@@ -291,15 +296,10 @@ export function createEnvironment(scene, preset) {
       const c2 = new THREE.Mesh(canopyGeoHi, cMat);
       c2.position.set(0.88, 2.48, 0.36);
       c2.scale.setScalar(0.7);
-      c2.castShadow = preset.shadowsEnabled;
       const c3 = new THREE.Mesh(canopyGeoHi, cMat);
       c3.position.set(-0.78, 2.58, -0.4);
       c3.scale.setScalar(0.66);
-      c3.castShadow = preset.shadowsEnabled;
-      const cTop = new THREE.Mesh(canopyGeoHi, matIdx === 3 ? cMat : crownTopMat);
-      cTop.position.set(0.15, 3.65, 0.1);
-      cTop.scale.setScalar(0.55);
-      hi.add(c1, c2, c3, cTop);
+      hi.add(c1, c2, c3);
     }
 
     const lo = new THREE.Group();
@@ -320,47 +320,10 @@ export function createEnvironment(scene, preset) {
     placedTrees++;
   }
 
-  // Decorative mossy boulders
-  const rockGeo = new THREE.DodecahedronGeometry(0.9, 1);
-  const rockMat = new THREE.MeshStandardMaterial({ color: '#9a9e9b', roughness: 0.94, flatShading: true });
-  const mossCapMat = new THREE.MeshStandardMaterial({ color: '#75b55d', roughness: 0.92, flatShading: true });
-  disposables.push(rockGeo, rockMat, mossCapMat);
-
-  for (let i = 0; i < 16; i++) {
-    const a = rand() * Math.PI * 2;
-    const r = 13 + rand() * 32;
-    const x = Math.cos(a) * r;
-    const z = Math.sin(a) * r;
-    const y = getTerrainHeight(x, z);
-    if (y < WORLD.waterLevel + 0.7 || getPathFactor(x, z) > 0.12) continue;
-    if (Math.hypot(x - WORLD.sanctuaryPosition.x, z - WORLD.sanctuaryPosition.z) < 6) continue;
-    if (colliders.some((c) => Math.hypot(x - c.x, z - c.z) < 3.0)) continue;
-
-    const boulder = new THREE.Group();
-    const s = 0.65 + rand() * 0.7;
-    const stone = new THREE.Mesh(rockGeo, rockMat);
-    stone.scale.set(1.25 * s, 0.75 * s, 1.05 * s);
-    stone.castShadow = preset.shadowsEnabled;
-    stone.receiveShadow = true;
-    const moss = new THREE.Mesh(rockGeo, mossCapMat);
-    moss.scale.set(1.0 * s, 0.35 * s, 0.85 * s);
-    moss.position.y = 0.42 * s;
-    boulder.add(stone, moss);
-    boulder.position.set(x, y + 0.15 * s, z);
-    boulder.rotation.y = rand() * Math.PI * 2;
-    group.add(boulder);
-    colliders.push({ x, z, r: 0.88 * s });
-  }
-
-  // Tufted instanced grass with GPU wind sway
+  // Tufted instanced grass across meadow & forest
   const grassUniforms = { uTime: { value: 0 } };
   const tuftGeo = createGrassTuftGeometry();
-  const grassMat = new THREE.MeshStandardMaterial({
-    vertexColors: true,
-    roughness: 0.88,
-    metalness: 0.0,
-    flatShading: true
-  });
+  const grassMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, flatShading: true });
   grassMat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = grassUniforms.uTime;
     shader.vertexShader =
@@ -383,19 +346,19 @@ export function createEnvironment(scene, preset) {
   let gIdx = 0;
   let gTries = 0;
 
-  while (gIdx < preset.grassCount && gTries < preset.grassCount * 4) {
+  while (gIdx < preset.grassCount && gTries < preset.grassCount * 5) {
     gTries++;
     const a = rand() * Math.PI * 2;
-    const r = Math.sqrt(rand()) * (WORLD.playableRadius + 3);
+    const r = Math.sqrt(rand()) * 92;
     const x = Math.cos(a) * r;
     const z = Math.sin(a) * r;
     const y = getTerrainHeight(x, z);
-    if (y < WORLD.waterLevel + 0.65 || getPathFactor(x, z) > 0.34) continue;
-    if (Math.hypot(x, z + 3.5) < 5.0) continue;
+    if (y < WORLD.waterLevel + 0.8 || y > 8.0 || getPathFactor(x, z) > 0.34) continue;
+    if (Math.hypot(x, z + 3.5) < 5.0 || Math.hypot(x - 68, z + 74) < 35) continue;
 
     dummy.position.set(x, y - 0.04, z);
     dummy.rotation.set(0, rand() * Math.PI * 2, 0);
-    const s = 0.72 + rand() * 0.8;
+    const s = 0.72 + rand() * 0.82;
     dummy.scale.set(s, s * (0.82 + rand() * 0.45), s);
     dummy.updateMatrix();
     grassMesh.setMatrixAt(gIdx, dummy.matrix);
@@ -410,14 +373,13 @@ export function createEnvironment(scene, preset) {
   group.add(grassMesh);
   disposables.push(tuftGeo, grassMat);
 
-  // Stemmed wildflowers (instanced stems + petal crowns)
+  // Stemmed wildflowers
   const stemGeo = new THREE.CylinderGeometry(0.022, 0.03, 0.32, 4);
   stemGeo.translate(0, 0.16, 0);
   const stemMat = new THREE.MeshStandardMaterial({ color: '#589e4e', roughness: 0.9 });
   const petalGeo = new THREE.CylinderGeometry(0.16, 0.06, 0.09, 6);
   petalGeo.translate(0, 0.33, 0);
   const petalMat = new THREE.MeshStandardMaterial({ roughness: 0.65, flatShading: true });
-
   const stemInst = new THREE.InstancedMesh(stemGeo, stemMat, preset.flowerCount);
   const petalInst = new THREE.InstancedMesh(petalGeo, petalMat, preset.flowerCount);
   const flowerPalette = ['#fff2a6', '#ff9b89', '#ffd166', '#d8b6ff', '#ffffff', '#9be7f2'];
@@ -428,21 +390,19 @@ export function createEnvironment(scene, preset) {
   while (fIdx < preset.flowerCount && fTries < preset.flowerCount * 5) {
     fTries++;
     const a = rand() * Math.PI * 2;
-    const r = Math.sqrt(rand()) * (WORLD.playableRadius - 1);
+    const r = Math.sqrt(rand()) * 68;
     const x = Math.cos(a) * r;
     const z = Math.sin(a) * r;
     const y = getTerrainHeight(x, z);
-    if (y < WORLD.waterLevel + 0.78 || getPathFactor(x, z) > 0.2) continue;
+    if (y < WORLD.waterLevel + 0.85 || y > 7.5 || getPathFactor(x, z) > 0.2) continue;
     if (Math.hypot(x, z + 3.5) < 5.2) continue;
 
     dummy.position.set(x, y - 0.02, z);
     dummy.rotation.set((rand() - 0.5) * 0.14, rand() * Math.PI * 2, (rand() - 0.5) * 0.14);
-    const s = 0.78 + rand() * 0.65;
-    dummy.scale.setScalar(s);
+    dummy.scale.setScalar(0.78 + rand() * 0.65);
     dummy.updateMatrix();
     stemInst.setMatrixAt(fIdx, dummy.matrix);
     petalInst.setMatrixAt(fIdx, dummy.matrix);
-
     fCol.set(flowerPalette[Math.floor(rand() * flowerPalette.length)]);
     petalInst.setColorAt(fIdx, fCol);
     fIdx++;
@@ -455,7 +415,7 @@ export function createEnvironment(scene, preset) {
   group.add(stemInst, petalInst);
   disposables.push(stemGeo, stemMat, petalGeo, petalMat);
 
-  // DAYTIME ONLY: Sculpted two-lobe butterflies (no flat paper planes!)
+  // DAYTIME: Sculpted two-lobe butterflies
   const butterflies = [];
   const wingGeo = createButterflyWingGeometry();
   const bodyGeo = new THREE.CapsuleGeometry(0.016, 0.1, 3, 4);
@@ -472,7 +432,6 @@ export function createEnvironment(scene, preset) {
       side: THREE.DoubleSide
     });
     disposables.push(bMat);
-
     const torso = new THREE.Mesh(bodyGeo, bodyMat);
     const leftWing = new THREE.Mesh(wingGeo, bMat);
     const rightWing = new THREE.Mesh(wingGeo, bMat);
@@ -480,24 +439,17 @@ export function createEnvironment(scene, preset) {
     bf.add(torso, leftWing, rightWing);
 
     const a = rand() * Math.PI * 2;
-    const r = 4 + rand() * 26;
+    const r = 4 + rand() * 34;
     const cx = Math.cos(a) * r;
     const cz = Math.sin(a) * r;
     const baseY = Math.max(WORLD.waterLevel + 1.2, getTerrainHeight(cx, cz) + 1.15 + rand() * 1.4);
-
-    bf.userData = {
-      cx, cz, baseY,
-      orbitR: 1.4 + rand() * 3.2,
-      speed: 0.6 + rand() * 0.65,
-      phase: rand() * Math.PI * 2,
-      leftWing, rightWing
-    };
+    bf.userData = { cx, cz, baseY, orbitR: 1.4 + rand() * 3.2, speed: 0.6 + rand() * 0.65, phase: rand() * Math.PI * 2, leftWing, rightWing };
     group.add(bf);
     butterflies.push(bf);
   }
 
-  // DUSK & NIGHT: Realistic bioluminescent fireflies with organic pulse & drift
-  const fireflyCount = preset.fireflyCount || 36;
+  // NIGHT: Realistic bioluminescent fireflies across meadow, pond, forest & caves
+  const fireflyCount = preset.fireflyCount || 40;
   const fireflyTex = createFireflyGlowTexture();
   const fireflyCoreGeo = new THREE.SphereGeometry(0.036, 6, 5);
   disposables.push(fireflyTex, fireflyCoreGeo);
@@ -506,15 +458,8 @@ export function createEnvironment(scene, preset) {
   for (let i = 0; i < fireflyCount; i++) {
     const ffGroup = new THREE.Group();
     const hueShift = i % 3 === 0 ? '#e8f58c' : i % 3 === 1 ? '#ffe98a' : '#d6f07a';
-
-    const coreMat = new THREE.MeshBasicMaterial({
-      color: hueShift,
-      transparent: true,
-      opacity: 0,
-      fog: false
-    });
+    const coreMat = new THREE.MeshBasicMaterial({ color: hueShift, transparent: true, opacity: 0, fog: false });
     const core = new THREE.Mesh(fireflyCoreGeo, coreMat);
-
     const haloMat = new THREE.SpriteMaterial({
       map: fireflyTex,
       color: hueShift,
@@ -526,25 +471,28 @@ export function createEnvironment(scene, preset) {
     });
     const halo = new THREE.Sprite(haloMat);
     halo.scale.setScalar(0.58);
-
     ffGroup.add(core, halo);
     ffGroup.visible = false;
 
-    // Concentrate fireflies naturally near meadow grass, pond reeds, village & sanctuary
     let cx, cz;
-    if (i < fireflyCount * 0.35) {
+    if (i < fireflyCount * 0.25) {
       const a = rand() * Math.PI * 2;
       const r = WORLD.pondRadius * (0.55 + rand() * 0.65);
       cx = WORLD.pondCenter.x + Math.cos(a) * r;
       cz = WORLD.pondCenter.z + Math.sin(a) * r;
-    } else if (i < fireflyCount * 0.6) {
+    } else if (i < fireflyCount * 0.5) {
       const a = rand() * Math.PI * 2;
-      const r = 2 + rand() * 8.5;
+      const r = 4 + rand() * 20;
+      cx = -54 + Math.cos(a) * r;
+      cz = -40 + Math.sin(a) * r;
+    } else if (i < fireflyCount * 0.68) {
+      const a = rand() * Math.PI * 2;
+      const r = 2 + rand() * 9;
       cx = WORLD.sanctuaryPosition.x + Math.cos(a) * r;
       cz = WORLD.sanctuaryPosition.z + Math.sin(a) * r;
     } else {
       const a = rand() * Math.PI * 2;
-      const r = 4 + rand() * 28;
+      const r = 4 + rand() * 32;
       cx = Math.cos(a) * r;
       cz = Math.sin(a) * r;
     }
@@ -562,14 +510,32 @@ export function createEnvironment(scene, preset) {
       cycleLen: 3.4 + rand() * 3.0,
       flashDur: 0.95 + rand() * 0.65,
       flashOffset: rand() * 6.0,
-      coreMat,
-      haloMat,
-      halo
+      coreMat, haloMat, halo
     };
-
     group.add(ffGroup);
     fireflies.push(ffGroup);
   }
+
+  // Gentle weather particles (drifting petals, drizzle drops, or alpine snowflakes around player)
+  const weatherCount = preset.id === 'low' ? 110 : preset.id === 'medium' ? 190 : 280;
+  const wPositions = new Float32Array(weatherCount * 3);
+  for (let i = 0; i < weatherCount; i++) {
+    wPositions[i * 3] = (rand() - 0.5) * 44;
+    wPositions[i * 3 + 1] = rand() * 22;
+    wPositions[i * 3 + 2] = (rand() - 0.5) * 44;
+  }
+  const weatherGeo = new THREE.BufferGeometry();
+  weatherGeo.setAttribute('position', new THREE.BufferAttribute(wPositions, 3));
+  const weatherMat = new THREE.PointsMaterial({
+    color: '#ffeaa7',
+    size: 0.26,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false
+  });
+  const weatherPoints = new THREE.Points(weatherGeo, weatherMat);
+  group.add(weatherPoints);
+  disposables.push(weatherGeo, weatherMat);
 
   const dayTop = new THREE.Color('#6db8eb');
   const duskTop = new THREE.Color('#5c5c94');
@@ -583,9 +549,10 @@ export function createEnvironment(scene, preset) {
 
   let currentNightFactor = 0;
 
-  function update(elapsed, dt, timeOfDay, camera) {
+  function update(elapsed, dt, timeOfDay, camera, weatherId = 'clear', anchorPos = null, biomeId = 'sunlit_meadow') {
     grassUniforms.uTime.value = elapsed;
 
+    const weatherSpec = WEATHER_TYPES.find((w) => w.id === weatherId) || WEATHER_TYPES[0];
     const sunAngle = (timeOfDay - 0.25) * Math.PI * 2;
     const sunElev = Math.sin(sunAngle);
     const sunCos = Math.cos(sunAngle);
@@ -595,41 +562,43 @@ export function createEnvironment(scene, preset) {
     const nightFactor = THREE.MathUtils.clamp((0.28 - daylight) / 0.28, 0, 1);
     currentNightFactor = nightFactor;
 
-    // Position sun during day, gentle moon arc at night
+    // Follow player loosely with directional shadow frustum so shadows stay crisp across the whole island
+    const ax = anchorPos ? anchorPos.x : 0;
+    const az = anchorPos ? anchorPos.z : 0;
+    sunLight.target.position.set(ax, 0, az);
     if (sunElev > -0.18) {
-      sunLight.position.set(sunCos * 55, Math.max(12, sunElev * 56 + 12), 26);
+      sunLight.position.set(ax + sunCos * 65, Math.max(18, sunElev * 66 + 18), az + 32);
     } else {
-      sunLight.position.set(-sunCos * 48, Math.max(14, -sunElev * 50 + 12), -22);
+      sunLight.position.set(ax - sunCos * 55, Math.max(18, -sunElev * 56 + 18), az - 28);
     }
 
-    sunMesh.position.set(sunCos * 148, sunElev * 138, 48);
+    sunMesh.position.set(sunCos * 310, sunElev * 285, 85);
     sunMesh.visible = sunElev > -0.16;
-
-    moonMesh.position.set(-sunCos * 148, -sunElev * 138, -42);
+    moonMesh.position.set(-sunCos * 310, -sunElev * 285, -80);
     moonMesh.visible = -sunElev > -0.14;
 
     skyUniforms.uTopColor.value.copy(nightTop).lerp(dayTop, daylight).lerp(duskTop, sunsetBand * 0.52);
     skyUniforms.uHorizonColor.value.copy(nightHoriz).lerp(dayHoriz, daylight).lerp(duskHoriz, sunsetBand * 0.62);
     scene.fog.color.copy(skyUniforms.uHorizonColor.value);
+    scene.fog.near = preset.fogNear * weatherSpec.fogMul;
+    scene.fog.far = preset.fogFar * weatherSpec.fogMul;
 
-    // Subtle twinkling stars at night
-    starMat.opacity = nightFactor * (0.72 + Math.sin(elapsed * 1.6) * 0.12);
+    starMat.opacity = nightFactor * (weatherId === 'drizzle' ? 0.25 : 0.78) * (0.85 + Math.sin(elapsed * 1.6) * 0.12);
     stars.rotation.y = elapsed * 0.004;
 
     sunLight.color.copy(nightMoon).lerp(daySun, daylight).lerp(duskSun, sunsetBand * 0.58);
-    sunLight.intensity = 0.44 + daylight * 1.34;
-    hemiLight.intensity = 0.36 + daylight * 0.6;
+    sunLight.intensity = (0.44 + daylight * 1.34) * weatherSpec.lightMul;
+    hemiLight.intensity = (0.36 + daylight * 0.6) * weatherSpec.lightMul;
 
-    // Drift clouds & warm-tint them softly at sunset/night
     cloudMat.color.copy(nightHoriz).lerp(new THREE.Color('#fffaf0'), 0.35 + daylight * 0.65);
     for (const c of clouds) {
       c.position.x += c.userData.speed * dt;
-      if (c.position.x > 108) c.position.x = -108;
-      c.position.y = c.userData.baseY + Math.sin(elapsed * 0.35 + c.userData.phase) * 0.4;
+      if (c.position.x > 210) c.position.x = -210;
+      c.position.y = c.userData.baseY + Math.sin(elapsed * 0.35 + c.userData.phase) * 0.45;
     }
 
-    // Update daytime butterflies (completely hidden at dusk/night)
-    const butterflyVis = THREE.MathUtils.clamp((daylight - 0.25) / 0.3, 0, 1);
+    // Butterflies (daylight + non-rain)
+    const butterflyVis = THREE.MathUtils.clamp((daylight - 0.25) / 0.3, 0, 1) * (weatherId === 'drizzle' ? 0 : 1);
     for (const bf of butterflies) {
       bf.visible = butterflyVis > 0.02;
       if (!bf.visible) continue;
@@ -648,35 +617,58 @@ export function createEnvironment(scene, preset) {
       u.rightWing.rotation.z = -flap;
     }
 
-    // Update realistic fireflies (appear at dusk & night with organic asynchronous pulses)
+    // Realistic fireflies (dusk & night)
     const ffActive = THREE.MathUtils.clamp((0.46 - daylight) / 0.36, 0, 1);
     for (const ff of fireflies) {
       ff.visible = ffActive > 0.02;
       if (!ff.visible) continue;
       const u = ff.userData;
-
-      // Gentle wandering curve over grass & reeds
       const tx = elapsed * u.speedX + u.phase;
       const tz = elapsed * u.speedZ + u.phase * 1.3;
-      const x = u.cx + Math.sin(tx) * u.driftX + Math.cos(tx * 0.5) * 0.45;
-      const z = u.cz + Math.cos(tz) * u.driftZ + Math.sin(tz * 0.6) * 0.45;
-      const y = u.baseY + Math.sin(elapsed * 0.95 + u.phase) * u.driftY;
-      ff.position.set(x, y, z);
+      ff.position.set(
+        u.cx + Math.sin(tx) * u.driftX + Math.cos(tx * 0.5) * 0.45,
+        u.baseY + Math.sin(elapsed * 0.95 + u.phase) * u.driftY,
+        u.cz + Math.cos(tz) * u.driftZ + Math.sin(tz * 0.6) * 0.45
+      );
 
-      // Realistic biological flash envelope: quick warm rise, lingering glow, dark interval
       const localT = (elapsed + u.flashOffset) % u.cycleLen;
       let glow = 0.04;
       if (localT < u.flashDur) {
         const p = localT / u.flashDur;
-        // Asymmetric ease: rises faster than it fades
         const shaped = p < 0.35 ? p / 0.35 : Math.pow(1 - (p - 0.35) / 0.65, 1.55);
         glow = 0.05 + shaped * 0.95;
       }
-
       const intensity = glow * ffActive;
       u.coreMat.opacity = Math.min(1, intensity * 1.05);
       u.haloMat.opacity = intensity * 0.68;
       u.halo.scale.setScalar(0.32 + intensity * 0.56);
+    }
+
+    // Gentle weather particles around player (Snow on Frostcrown Peak, Drizzle, or Petal Breeze)
+    const isSnowZone = biomeId === 'frostcrown_peak';
+    const showWeather = weatherId === 'drizzle' || weatherId === 'breeze' || isSnowZone;
+    weatherPoints.visible = showWeather;
+    if (showWeather && anchorPos) {
+      weatherPoints.position.set(anchorPos.x, Math.max(0, anchorPos.y - 3), anchorPos.z);
+      const isRain = weatherId === 'drizzle' && !isSnowZone;
+      weatherMat.color.set(isSnowZone ? '#f5fbff' : isRain ? '#cbefff' : '#ffe89e');
+      weatherMat.size = isSnowZone ? 0.32 : isRain ? 0.2 : 0.24;
+      weatherMat.opacity = isRain ? 0.58 : 0.62;
+
+      const fallSpd = isRain ? 13.5 : isSnowZone ? 2.4 : 1.1;
+      const driftSpd = isRain ? 1.8 : 2.6;
+      const wp = weatherGeo.attributes.position;
+      for (let i = 0; i < weatherCount; i++) {
+        let px = wp.getX(i) + driftSpd * dt;
+        let py = wp.getY(i) - fallSpd * dt;
+        let pz = wp.getZ(i) + Math.sin(elapsed + i) * 0.45 * dt;
+        if (py < 0) py += 22;
+        if (px > 22) px -= 44;
+        if (pz > 22) pz -= 44;
+        if (pz < -22) pz += 44;
+        wp.setXYZ(i, px, py, pz);
+      }
+      wp.needsUpdate = true;
     }
 
     if (camera) {

@@ -1,6 +1,7 @@
+// @broodisle-phase4
 import * as THREE from 'three';
 import { CAMERA, FLIGHT, WORLD } from '../config.js';
-import { getTerrainHeight } from '../world/terrain.js';
+import { getSupportHeight, getTerrainHeight } from '../world/terrain.js';
 
 export class FlightController {
   constructor(scene, shadowsEnabled) {
@@ -20,13 +21,11 @@ export class FlightController {
     this.isBoosting = false;
     this.wingSoundTimer = 0;
 
-    // Aerial orbit camera
     this.camYaw = 0;
     this.camPitch = 0.24;
     this.camDistance = FLIGHT.camDistance;
     this.camCurrentPos = new THREE.Vector3();
 
-    // Wind streaks & Golden Sky Rings
     this.group = new THREE.Group();
     this.scene.add(this.group);
     this.windStreaks = [];
@@ -37,11 +36,7 @@ export class FlightController {
 
   _buildWindStreaks() {
     const geo = new THREE.BoxGeometry(0.05, 0.05, 2.2);
-    const mat = new THREE.MeshBasicMaterial({
-      color: '#fff8e1',
-      transparent: true,
-      opacity: 0.42
-    });
+    const mat = new THREE.MeshBasicMaterial({ color: '#fff8e1', transparent: true, opacity: 0.42 });
     this.windGroup = new THREE.Group();
     this.windGroup.visible = false;
 
@@ -59,16 +54,21 @@ export class FlightController {
   }
 
   _buildSkyRings() {
+    // 10 island-wide Golden Sky Rings guiding flyers to peaks, waterfall, beach & Floating Sky Rocks
     const ringCoords = [
-      { x: 0, y: 12.5, z: -18, ry: 0.2 },
-      { x: -20, y: 15.0, z: -6, ry: 1.1 },
-      { x: -16, y: 11.5, z: 16, ry: -0.6 },
-      { x: 14, y: 14.0, z: 18, ry: 0.8 },
-      { x: 24, y: 16.5, z: -8, ry: -1.2 },
-      { x: 10, y: 19.5, z: -26, ry: 0.4 }
+      { x: 0, y: 12.5, z: -22, ry: 0.2 },
+      { x: 10, y: 21.0, z: -34, ry: 0.45 },
+      { x: 16, y: 31.5, z: -44, ry: 0.35 },
+      { x: 32, y: 36.5, z: -56, ry: -0.7 },
+      { x: 54, y: 30.0, z: -68, ry: -0.9 },
+      { x: -10, y: 29.5, z: -84, ry: 0.1 },
+      { x: -56, y: 15.0, z: -36, ry: 1.1 },
+      { x: -64, y: 13.5, z: 24, ry: -0.3 },
+      { x: 6, y: 11.5, z: 84, ry: 0.2 },
+      { x: 82, y: 19.5, z: -4, ry: 1.3 }
     ];
 
-    const torusGeo = new THREE.TorusGeometry(2.85, 0.17, 8, 22);
+    const torusGeo = new THREE.TorusGeometry(2.9, 0.18, 8, 22);
     const gemGeo = new THREE.OctahedronGeometry(0.32, 0);
 
     ringCoords.forEach((rc, idx) => {
@@ -85,23 +85,11 @@ export class FlightController {
         flatShading: true
       });
       const torus = new THREE.Mesh(torusGeo, mat);
-      rGroup.add(torus);
+      const gem = new THREE.Mesh(gemGeo, new THREE.MeshBasicMaterial({ color: '#fff8d6' }));
+      gem.position.y = 2.9;
+      rGroup.add(torus, gem);
 
-      const gem = new THREE.Mesh(
-        gemGeo,
-        new THREE.MeshBasicMaterial({ color: '#fff8d6' })
-      );
-      gem.position.y = 2.85;
-      rGroup.add(gem);
-
-      rGroup.userData = {
-        id: `sky_ring_${idx}`,
-        baseY: rc.y,
-        phase: idx * 1.1,
-        cooldown: 0,
-        torus,
-        mat
-      };
+      rGroup.userData = { id: `sky_ring_${idx}`, baseY: rc.y, phase: idx * 1.1, cooldown: 0, torus, mat };
       this.group.add(rGroup);
       this.skyRings.push(rGroup);
     });
@@ -117,7 +105,7 @@ export class FlightController {
     this.player.setMountedPose(true);
 
     this.pos.copy(this.dragon.pos);
-    this.pos.y = Math.max(this.pos.y + 0.65, getTerrainHeight(this.pos.x, this.pos.z) + 0.8);
+    this.pos.y = Math.max(this.pos.y + 0.65, getSupportHeight(this.pos.x, this.pos.z, this.pos.y) + 0.8);
     this.yaw = this.dragon.yaw;
     this.pitch = 0.18;
     this.roll = 0;
@@ -139,17 +127,16 @@ export class FlightController {
 
     const landX = this.pos.x;
     const landZ = this.pos.z;
-    const groundY = Math.max(WORLD.waterLevel + 0.2, getTerrainHeight(landX, landZ));
+    // Supports landing directly onto Floating Sky Rocks OR island terrain
+    const groundY = Math.max(WORLD.waterLevel + 0.2, getSupportHeight(landX, landZ, this.pos.y));
 
-    // Place dragon gently onto ground
     this.dragon.pos.set(landX, groundY, landZ);
     this.dragon.yaw = this.yaw;
     this.dragon.setMounted(false);
 
-    // Step player safely beside the dragon
     const sideX = landX + Math.cos(this.yaw) * 1.65;
     const sideZ = landZ - Math.sin(this.yaw) * 1.65;
-    const safeY = Math.max(WORLD.waterLevel + 0.15, getTerrainHeight(sideX, sideZ));
+    const safeY = Math.max(WORLD.waterLevel + 0.15, getSupportHeight(sideX, sideZ, groundY + 1.2));
     this.player.setMountedPose(false);
     this.player.syncAfterDismount(
       sideX,
@@ -177,8 +164,7 @@ export class FlightController {
       u.torus.rotation.z = elapsed * 0.45;
       if (u.cooldown > 0) {
         u.cooldown = Math.max(0, u.cooldown - dt);
-        const s = 0.65 + (1 - u.cooldown / 12) * 0.35;
-        r.scale.setScalar(s);
+        r.scale.setScalar(0.65 + (1 - u.cooldown / 12) * 0.35);
         u.mat.emissiveIntensity = 0.18;
       } else {
         r.scale.setScalar(1);
@@ -193,43 +179,30 @@ export class FlightController {
 
     const record = this.dragon.record;
 
-    // Orbit camera look & zoom
     this.camYaw -= input.lookDeltaX;
     this.camPitch = THREE.MathUtils.clamp(this.camPitch + input.lookDeltaY, -0.22, 0.95);
-    this.camDistance = THREE.MathUtils.clamp(
-      this.camDistance + input.zoomDelta,
-      FLIGHT.minCamDistance,
-      FLIGHT.maxCamDistance
-    );
+    this.camDistance = THREE.MathUtils.clamp(this.camDistance + input.zoomDelta, FLIGHT.minCamDistance, FLIGHT.maxCamDistance);
 
-    // Steering & yaw control (WASD/Joystick steers smoothly relative to camera)
     const steerInputX = input.moveX;
-    const throttleInput = -input.moveZ; // W / Up = +1 forward, S / Down = -1 slow/hover
+    const throttleInput = -input.moveZ;
     const wantsAscend = input.ascend;
     const wantsDescend = input.descend;
     const wantsBoost = input.boost && record.stamina > 8;
 
     this.isBoosting = wantsBoost;
 
-    // Turn dragon smoothly with horizontal input and subtly align camera behind when turning
     if (Math.abs(steerInputX) > 0.04) {
       const turnRate = wantsBoost ? 2.05 : 1.75;
       this.yaw -= steerInputX * turnRate * dt;
       this.camYaw -= steerInputX * turnRate * 0.72 * dt;
     }
 
-    // Target forward speed
     let targetSpeed = FLIGHT.cruiseSpeed;
-    if (wantsBoost) {
-      targetSpeed = FLIGHT.boostSpeed;
-    } else if (throttleInput > 0.15) {
-      targetSpeed = FLIGHT.cruiseSpeed * (1 + throttleInput * 0.28);
-    } else if (throttleInput < -0.15) {
-      targetSpeed = FLIGHT.minSpeed;
-    }
+    if (wantsBoost) targetSpeed = FLIGHT.boostSpeed;
+    else if (throttleInput > 0.15) targetSpeed = FLIGHT.cruiseSpeed * (1 + throttleInput * 0.28);
+    else if (throttleInput < -0.15) targetSpeed = FLIGHT.minSpeed;
     this.speed = THREE.MathUtils.lerp(this.speed, targetSpeed, Math.min(1, dt * 4.5));
 
-    // Vertical climb / glide / descend physics
     let targetVy = -FLIGHT.glideSinkSpeed;
     if (wantsAscend && record.stamina > 4) {
       targetVy = FLIGHT.ascendSpeed;
@@ -238,28 +211,20 @@ export class FlightController {
       targetVy = -FLIGHT.descendSpeed;
       this.isGliding = true;
     } else {
-      // Gentle level-glide when flying forward fast, slight sink when slow
-      targetVy = this.speed >= FLIGHT.cruiseSpeed * 0.9 ? -FLIGHT.glideSinkSpeed * 0.35 : -FLIGHT.glideSinkSpeed;
+      targetVy = this.speed >= FLIGHT.cruiseSpeed * 0.9 ? -FLIGHT.glideSinkSpeed * 0.32 : -FLIGHT.glideSinkSpeed;
       this.isGliding = true;
     }
 
-    // Stamina management: boost & hard climb use stamina; gliding smoothly regenerates it
-    if (wantsBoost) {
-      record.stamina = Math.max(0, record.stamina - FLIGHT.staminaDrainPerSec * dt);
-    } else if (wantsAscend) {
-      record.stamina = Math.max(0, record.stamina - FLIGHT.climbStaminaDrain * dt);
-    } else {
-      record.stamina = Math.min(100, record.stamina + FLIGHT.staminaRegenPerSec * dt);
-    }
+    if (wantsBoost) record.stamina = Math.max(0, record.stamina - FLIGHT.staminaDrainPerSec * dt);
+    else if (wantsAscend) record.stamina = Math.max(0, record.stamina - FLIGHT.climbStaminaDrain * dt);
+    else record.stamina = Math.min(100, record.stamina + FLIGHT.staminaRegenPerSec * dt);
 
     this.vel.x = Math.sin(this.yaw) * this.speed;
     this.vel.z = Math.cos(this.yaw) * this.speed;
     this.vel.y = THREE.MathUtils.lerp(this.vel.y, targetVy, Math.min(1, dt * 5.2));
-
     this.pos.addScaledVector(this.vel, dt);
 
-    // Keep within scenic island airspace boundary with soft gentle turnback
-    const maxR = WORLD.islandRadius + 14;
+    const maxR = WORLD.islandRadius + 32;
     const radial = Math.hypot(this.pos.x, this.pos.z);
     if (radial > maxR) {
       const pull = maxR / radial;
@@ -267,33 +232,23 @@ export class FlightController {
       this.pos.z *= pull;
     }
 
-    // Terrain & water floor clearance + ceiling
-    const groundY = getTerrainHeight(this.pos.x, this.pos.z);
-    const minAltitude = Math.max(WORLD.waterLevel + FLIGHT.minWaterClearance, groundY + 0.55);
-    const maxAltitude = FLIGHT.maxAltitude;
-
+    const supportY = getSupportHeight(this.pos.x, this.pos.z, this.pos.y);
+    const minAltitude = Math.max(WORLD.waterLevel + FLIGHT.minWaterClearance, supportY + 0.55);
     if (this.pos.y < minAltitude) {
       this.pos.y = minAltitude;
       if (this.vel.y < 0) this.vel.y = 0;
-    } else if (this.pos.y > maxAltitude) {
-      this.pos.y = maxAltitude;
+    } else if (this.pos.y > FLIGHT.maxAltitude) {
+      this.pos.y = FLIGHT.maxAltitude;
       if (this.vel.y > 0) this.vel.y = 0;
     }
 
-    // Smooth visual banking roll & pitch
-    const targetRoll = THREE.MathUtils.clamp(-steerInputX * 0.48, -0.52, 0.52);
-    const targetPitch = THREE.MathUtils.clamp(-this.vel.y * 0.048, -0.38, 0.38);
-    this.roll = THREE.MathUtils.lerp(this.roll, targetRoll, Math.min(1, dt * 6.5));
-    this.pitch = THREE.MathUtils.lerp(this.pitch, targetPitch, Math.min(1, dt * 6.5));
+    this.roll = THREE.MathUtils.lerp(this.roll, THREE.MathUtils.clamp(-steerInputX * 0.48, -0.52, 0.52), Math.min(1, dt * 6.5));
+    this.pitch = THREE.MathUtils.lerp(this.pitch, THREE.MathUtils.clamp(-this.vel.y * 0.048, -0.38, 0.38), Math.min(1, dt * 6.5));
 
-    // Update dragon rig in flight pose
-    const flapping = wantsAscend || wantsBoost || this.pos.y - groundY < 2.2;
+    const flapping = wantsAscend || wantsBoost || this.pos.y - supportY < 2.2;
     this.dragon.pos.copy(this.pos);
     this.dragon.yaw = this.yaw;
-    this.dragon.record.pos = {
-      x: Number(this.pos.x.toFixed(2)),
-      z: Number(this.pos.z.toFixed(2))
-    };
+    this.dragon.record.pos = { x: Number(this.pos.x.toFixed(2)), z: Number(this.pos.z.toFixed(2)) };
     this.dragon.updateMountedFlight(dt, elapsed, {
       flapping,
       boosting: wantsBoost,
@@ -302,7 +257,6 @@ export class FlightController {
       speedRatio: this.speed / FLIGHT.boostSpeed
     });
 
-    // Position seated explorer neatly on the dragon's saddle anchor
     const seatPos = this.dragon.getSaddleWorldPosition();
     this.player.pos.copy(seatPos);
     this.player.yaw = this.yaw;
@@ -310,7 +264,6 @@ export class FlightController {
     this.player.group.rotation.order = 'YXZ';
     this.player.group.rotation.set(this.pitch * 0.55, this.yaw, this.roll * 0.65);
 
-    // Wingbeat & soaring wind SFX
     if (flapping) {
       this.wingSoundTimer -= dt * (wantsBoost ? 1.55 : 1.0);
       if (this.wingSoundTimer <= 0) {
@@ -321,7 +274,6 @@ export class FlightController {
     const windStrength = THREE.MathUtils.clamp((this.speed - FLIGHT.minSpeed) / (FLIGHT.boostSpeed - FLIGHT.minSpeed), 0, 1);
     audio?.setFlightWind(windStrength);
 
-    // Animate subtle wind streaks around soaring dragon
     this.windGroup.position.copy(this.pos);
     this.windGroup.rotation.y = this.yaw;
     this.windGroup.visible = this.speed > FLIGHT.cruiseSpeed * 0.85;
@@ -336,11 +288,10 @@ export class FlightController {
       streak.position.set(u.offsetX, u.offsetY, u.offsetZ);
     }
 
-    // Check Golden Sky Ring fly-throughs
     for (const r of this.skyRings) {
       const u = r.userData;
       if (u.cooldown > 0) continue;
-      if (this.pos.distanceTo(r.position) < 3.45) {
+      if (this.pos.distanceTo(r.position) < 3.6) {
         u.cooldown = 12;
         record.stamina = 100;
         record.mood = Math.min(100, record.mood + 8);
@@ -351,7 +302,6 @@ export class FlightController {
       }
     }
 
-    // Update terrain-safe aerial camera
     this._updateCamera(dt, camera);
   }
 
@@ -368,16 +318,13 @@ export class FlightController {
     let desiredZ = targetZ + Math.cos(this.camYaw) * horizDist;
     let desiredY = targetY + vertOffset;
 
-    // Anti-clip ray samples against island hills and ocean surface
     for (let s = 1; s <= 4; s++) {
       const frac = s / 4;
       const sx = THREE.MathUtils.lerp(targetX, desiredX, frac);
       const sz = THREE.MathUtils.lerp(targetZ, desiredZ, frac);
       const minY = Math.max(WORLD.waterLevel + 0.8, getTerrainHeight(sx, sz) + CAMERA.terrainClearance + 0.35);
       const rayY = THREE.MathUtils.lerp(targetY, desiredY, frac);
-      if (rayY < minY) {
-        desiredY += (minY - rayY) * 1.15;
-      }
+      if (rayY < minY) desiredY += (minY - rayY) * 1.15;
     }
 
     const alpha = 1 - Math.exp(-8.5 * dt);
@@ -389,11 +336,8 @@ export class FlightController {
       WORLD.waterLevel + 0.75,
       getTerrainHeight(this.camCurrentPos.x, this.camCurrentPos.z) + CAMERA.terrainClearance + 0.25
     );
-    if (this.camCurrentPos.y < floorY) {
-      this.camCurrentPos.y = floorY;
-    }
+    if (this.camCurrentPos.y < floorY) this.camCurrentPos.y = floorY;
 
-    // Gentle FOV widen on boost for exhilarating flight feel
     const targetFov = this.isBoosting ? 64 : 58;
     if (Math.abs(camera.fov - targetFov) > 0.05) {
       camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, Math.min(1, dt * 6));

@@ -1,9 +1,13 @@
-// @broodisle-phase3
+// @broodisle-phase4
 import * as THREE from 'three';
 import { EGG, WORLD } from '../config.js';
 import { ELEMENTS } from '../data/dragons.js';
 import { getPaletteForGenes } from '../data/genes.js';
 import { getTerrainHeight } from '../world/terrain.js';
+
+export function isWildEggLocation(loc) {
+  return loc && loc !== 'carried' && loc !== 'nest';
+}
 
 export function getEggConditionMultiplier(egg, nest, nightFactor = 0) {
   const el = egg.element || 'fire';
@@ -47,11 +51,10 @@ export class EggEntity {
     this.shellMesh.castShadow = shadowsEnabled;
     this.eggPivot.add(this.shellMesh);
 
-    // Decorative elemental band + speckles
     const bandMat = new THREE.MeshStandardMaterial({
       color: palette.primary,
       emissive: elem.emissive,
-      emissiveIntensity: 0.22,
+      emissiveIntensity: 0.24,
       roughness: 0.48,
       flatShading: true
     });
@@ -75,7 +78,6 @@ export class EggEntity {
       this.eggPivot.add(spot);
     }
 
-    // Glowing pre-hatch crack lines (appear above 65% warmth)
     const crackMat = new THREE.MeshBasicMaterial({ color: elem.accent });
     this.cracks = new THREE.Group();
     for (let i = 0; i < 4; i++) {
@@ -92,13 +94,25 @@ export class EggEntity {
     const glowMat = new THREE.MeshBasicMaterial({
       color: elem.accent,
       transparent: true,
-      opacity: 0.36,
+      opacity: 0.38,
       side: THREE.DoubleSide
     });
-    this.glowRing = new THREE.Mesh(new THREE.RingGeometry(0.54, 0.8, 16), glowMat);
+    this.glowRing = new THREE.Mesh(new THREE.RingGeometry(0.54, 0.82, 16), glowMat);
     this.glowRing.rotation.x = -Math.PI / 2;
     this.glowRing.position.y = 0.08;
     this.group.add(this.glowRing);
+
+    // Soft vertical wild-egg shimmer pillar (visible only while undiscovered in the wild)
+    this.beaconMat = new THREE.MeshBasicMaterial({
+      color: elem.accent,
+      transparent: true,
+      opacity: 0.18,
+      side: THREE.DoubleSide,
+      depthWrite: false
+    });
+    this.wildBeacon = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.88, 9.0, 9, 1, true), this.beaconMat);
+    this.wildBeacon.position.y = 4.6;
+    this.group.add(this.wildBeacon);
 
     this.motes = [];
     const moteGeo = new THREE.OctahedronGeometry(0.055, 0);
@@ -125,12 +139,16 @@ export class EggEntity {
     if (this.record.hatched) {
       this.eggPivot.visible = false;
       this.glowRing.visible = false;
+      this.wildBeacon.visible = false;
       for (const m of this.motes) m.visible = false;
       return;
     }
 
+    const isWild = isWildEggLocation(this.record.location);
     this.eggPivot.visible = true;
     this.glowRing.visible = this.record.location !== 'carried';
+    // Village already provides beacons for meadow & pond; wildBeacon highlights all biome eggs
+    this.wildBeacon.visible = isWild && this.record.location !== 'meadow' && this.record.location !== 'pond';
     for (const m of this.motes) m.visible = true;
 
     if (this.record.location === 'meadow') {
@@ -142,6 +160,10 @@ export class EggEntity {
     } else if (this.record.location === 'nest' && getNestWorldPos) {
       const pos = getNestWorldPos(this.record.nestId || 'nest_hearth');
       if (pos) this.group.position.copy(pos);
+    } else if (isWild && this.record.spawnPos) {
+      const sp = this.record.spawnPos;
+      const y = typeof sp.y === 'number' ? sp.y : getTerrainHeight(sp.x, sp.z) + 0.1;
+      this.group.position.set(sp.x, y, sp.z);
     }
   }
 
@@ -155,6 +177,7 @@ export class EggEntity {
     this.hatchBurstTimer = 1.4;
     this.eggPivot.visible = false;
     this.glowRing.visible = false;
+    this.wildBeacon.visible = false;
     for (const m of this.motes) m.visible = false;
 
     for (const p of this.burstParticles) {
@@ -186,6 +209,10 @@ export class EggEntity {
     if (this.record.hatched) return;
 
     this.cracks.visible = this.record.progress >= 0.65;
+    if (this.wildBeacon.visible) {
+      this.wildBeacon.rotation.y = elapsed * 0.4;
+      this.beaconMat.opacity = 0.13 + Math.sin(elapsed * 2.1) * 0.05;
+    }
 
     if (this.record.location === 'carried') {
       const carryPos = player.getCarryWorldPosition();
@@ -193,10 +220,12 @@ export class EggEntity {
       this.group.rotation.y = player.yaw;
       this.eggPivot.rotation.set(0, 0, Math.sin(elapsed * 4) * 0.04);
       this.glowRing.visible = false;
+      this.wildBeacon.visible = false;
     } else if (this.record.location === 'nest') {
       const nestPos = getNestWorldPos(this.record.nestId || 'nest_hearth');
       if (nestPos) this.group.position.copy(nestPos);
       this.glowRing.visible = true;
+      this.wildBeacon.visible = false;
 
       const nestObj = nests.find((n) => n.id === (this.record.nestId || 'nest_hearth'));
       const cond = getEggConditionMultiplier(this.record, nestObj, nightFactor);
@@ -216,9 +245,7 @@ export class EggEntity {
         if (distToPlayer < 12) audio?.playEggWobble();
       }
 
-      if (this.record.progress >= 1 && onHatchReady) {
-        onHatchReady(this.record);
-      }
+      if (this.record.progress >= 1 && onHatchReady) onHatchReady(this.record);
     } else {
       this.glowRing.visible = true;
     }

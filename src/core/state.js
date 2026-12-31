@@ -1,6 +1,7 @@
-// @broodisle-phase3
+// @broodisle-phase4
 import { SAVE_KEY, SAVE_VERSION, WORLD } from '../config.js';
 import { POND_EGG_TEMPLATE, STARTER_EGG_TEMPLATE } from '../data/dragons.js';
+import { BIOME_EGG_TEMPLATES } from '../data/landmarks.js';
 
 function clone(obj) {
   return JSON.parse(JSON.stringify(obj));
@@ -32,9 +33,13 @@ export function createInitialState() {
     world: {
       day: 1,
       timeOfDay: WORLD.startTimeOfDay,
+      weather: 'clear',
+      weatherTimer: 95,
       nestEmbersUsed: 0,
       nests: createDefaultNests(),
-      pondEggMigrated: true
+      discoveredLandmarks: ['home_village'],
+      pondEggMigrated: true,
+      biomeEggsMigrated: true
     },
     player: {
       pos: { x: 0.4, z: 5.5 },
@@ -48,7 +53,11 @@ export function createInitialState() {
         meadow_stone: 2
       }
     },
-    eggs: [clone(STARTER_EGG_TEMPLATE), clone(POND_EGG_TEMPLATE)],
+    eggs: [
+      clone(STARTER_EGG_TEMPLATE),
+      clone(POND_EGG_TEMPLATE),
+      ...BIOME_EGG_TEMPLATES.map((e) => clone(e))
+    ],
     dragons: [],
     selectedDragonId: null,
     tutorialStep: 0,
@@ -89,29 +98,40 @@ class StateStore {
         stats: { ...base.stats, ...(parsed.stats || {}) }
       };
 
-      // Safe Phase 3 migration for Phase 1 / Phase 2 saves
       if (!Array.isArray(merged.world.nests) || merged.world.nests.length < 3) {
         const existingIds = new Set((merged.world.nests || []).map((n) => n.id));
-        const defaults = createDefaultNests();
         merged.world.nests = [...(merged.world.nests || [])];
-        for (const dn of defaults) {
+        for (const dn of createDefaultNests()) {
           if (!existingIds.has(dn.id)) merged.world.nests.push(dn);
         }
       }
 
+      if (!Array.isArray(merged.world.discoveredLandmarks) || !merged.world.discoveredLandmarks.length) {
+        merged.world.discoveredLandmarks = ['home_village'];
+      }
+      if (!merged.world.weather) merged.world.weather = 'clear';
+      if (typeof merged.world.weatherTimer !== 'number') merged.world.weatherTimer = 95;
+
       if (!Array.isArray(merged.eggs)) merged.eggs = [];
       for (const egg of merged.eggs) {
-        if (egg.location === 'nest' && !egg.nestId) {
-          egg.nestId = 'nest_hearth';
-        }
+        if (egg.location === 'nest' && !egg.nestId) egg.nestId = 'nest_hearth';
       }
 
       if (!merged.world.pondEggMigrated) {
-        const hasPondEgg = merged.eggs.some((e) => e.id === POND_EGG_TEMPLATE.id);
-        if (!hasPondEgg && merged.dragons.length < 2) {
+        if (!merged.eggs.some((e) => e.id === POND_EGG_TEMPLATE.id)) {
           merged.eggs.push(clone(POND_EGG_TEMPLATE));
         }
         merged.world.pondEggMigrated = true;
+      }
+
+      // Safe Phase 4 migration: seed the 5 new island biome eggs without touching existing eggs
+      if (!merged.world.biomeEggsMigrated) {
+        for (const tpl of BIOME_EGG_TEMPLATES) {
+          if (!merged.eggs.some((e) => e.id === tpl.id)) {
+            merged.eggs.push(clone(tpl));
+          }
+        }
+        merged.world.biomeEggsMigrated = true;
       }
 
       if (!Array.isArray(merged.dragons)) merged.dragons = [];
@@ -157,9 +177,7 @@ class StateStore {
   }
 
   notify() {
-    for (const fn of this.listeners) {
-      fn(this.state);
-    }
+    for (const fn of this.listeners) fn(this.state);
   }
 
   addItem(itemId, qty = 1) {

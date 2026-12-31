@@ -236,4 +236,20 @@ export class AudioEngine {
     this._tone(587.33, 880, 0.18, 'sine', 0.18, 0);
     this._tone(880, 1174.66, 0.28, 'triangle', 0.18, 0.08);
   }
+
+  playSplash() {
+    this._tone(210, 110, 0.14, 'triangle', 0.12, 0);
+    this._tone(420, 260, 0.12, 'sine', 0.08, 0.03);
+  }
+
+  playDiscovery() {
+    const notes = [392.0, 523.25, 659.25, 783.99];
+    notes.forEach((n, i) => this._tone(n, n * 1.005, 0.36, 'triangle', 0.18, i * 0.085));
+  }
+
+  setWeatherAmbience(rainLevel = 0, waterfallProx = 0, isFlying = false) {
+    if (!this.windGain || !this.ctx || isFlying) return;
+    const target = 0.06 + rainLevel * 0.07 + waterfallProx * 0.12;
+    this.windGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.28);
+  }
 }
