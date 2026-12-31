@@ -1,0 +1,118 @@
+// Editable game limits and core tuning parameters for Broodisle.
+export const LIMITS = {
+  maxDragons: 12,
+  maxNests: 6,
+  maxRaidSize: 14,
+  maxGatherNodes: 16
+};
+
+export const SAVE_KEY = 'broodisle_save_v1';
+export const SAVE_VERSION = 1;
+
+export const GRAPHICS_PRESETS = {
+  low: {
+    id: 'low',
+    label: 'Low',
+    pixelRatioCap: 1.0,
+    shadowsEnabled: false,
+    shadowMapSize: 512,
+    grassCount: 650,
+    flowerCount: 90,
+    butterflyCount: 8,
+    cloudCount: 7,
+    treeLodDistance: 28,
+    terrainSegments: 72,
+    waterSegments: 24,
+    fogNear: 48,
+    fogFar: 120
+  },
+  medium: {
+    id: 'medium',
+    label: 'Medium',
+    pixelRatioCap: 1.5,
+    shadowsEnabled: true,
+    shadowMapSize: 1024,
+    grassCount: 1600,
+    flowerCount: 190,
+    butterflyCount: 16,
+    cloudCount: 12,
+    treeLodDistance: 44,
+    terrainSegments: 104,
+    waterSegments: 36,
+    fogNear: 56,
+    fogFar: 145
+  },
+  high: {
+    id: 'high',
+    label: 'High',
+    pixelRatioCap: 2.0,
+    shadowsEnabled: true,
+    shadowMapSize: 2048,
+    grassCount: 3000,
+    flowerCount: 320,
+    butterflyCount: 24,
+    cloudCount: 16,
+    treeLodDistance: 64,
+    terrainSegments: 132,
+    waterSegments: 48,
+    fogNear: 64,
+    fogFar: 165
+  }
+};
+
+export const WORLD = {
+  islandRadius: 62,
+  playableRadius: 50,
+  waterLevel: -0.45,
+  dayLengthSeconds: 300,
+  startTimeOfDay: 0.34, // Warm golden morning/midday
+  villageCenter: { x: 0, z: 0 },
+  nestPosition: { x: 4.8, z: 2.2 },
+  eggSpawnPosition: { x: -12.5, z: -15.5 },
+  pondCenter: { x: -11.5, z: 9.5 },
+  pondRadius: 8.5
+};
+
+export const PLAYER = {
+  walkSpeed: 6.4,
+  runSpeed: 10.0,
+  jumpVelocity: 7.6,
+  gravity: 21.0,
+  radius: 0.48,
+  interactRange: 3.6
+};
+
+export const CAMERA = {
+  defaultDistance: 8.8,
+  minDistance: 4.6,
+  maxDistance: 14.5,
+  defaultPitch: 0.42,
+  minPitch: 0.14,
+  maxPitch: 1.12,
+  targetHeightOffset: 1.55,
+  terrainClearance: 0.72,
+  smoothSpeed: 10.0
+};
+
+export const EGG = {
+  hatchDurationSeconds: 18,
+  warmBoostMultiplier: 1.85,
+  emberBonusProgress: 0.34
+};
+
+export const DRAGON = {
+  followDistance: 3.1,
+  stopDistance: 2.1,
+  moveSpeed: 5.5,
+  sprintSpeed: 8.4,
+  hungerDecayPerMin: 2.4,
+  moodDecayPerMin: 1.8,
+  feedHungerRestore: 34,
+  feedMoodBoost: 10,
+  petMoodBoost: 24,
+  playMoodBoost: 30,
+  bondGainFeed: 10,
+  bondGainPet: 9,
+  bondGainPlay: 13,
+  xpPerCareAction: 25
+};
