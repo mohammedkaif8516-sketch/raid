@@ -16,6 +16,7 @@ export class InputManager {
     this.jumpQueued = false;
     this.interactQueued = false;
     this.mountQueued = false;
+    this.abilityQueued = false;
 
     // Continuous flight touch states
     this.touchAscend = false;
@@ -63,6 +64,9 @@ export class InputManager {
       }
       if (code === 'KeyR') {
         this.mountQueued = true;
+      }
+      if (code === 'KeyX') {
+        this.abilityQueued = true;
       }
     });
 
@@ -172,6 +176,11 @@ export class InputManager {
     this.mountQueued = true;
   }
 
+  triggerAbility() {
+    this._notifyGesture();
+    this.abilityQueued = true;
+  }
+
   setFlightAscend(active) {
     this._notifyGesture();
     this.touchAscend = Boolean(active);
@@ -223,6 +232,7 @@ export class InputManager {
       jump: this.jumpQueued,
       interact: this.interactQueued,
       mountToggle: this.mountQueued,
+      ability: this.abilityQueued,
       ascend,
       descend,
       boost,
@@ -234,6 +244,7 @@ export class InputManager {
     this.jumpQueued = false;
     this.interactQueued = false;
     this.mountQueued = false;
+    this.abilityQueued = false;
     this.lookDeltaX = 0;
     this.lookDeltaY = 0;
     this.zoomDelta = 0;

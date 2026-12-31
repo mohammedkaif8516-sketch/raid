@@ -887,3 +887,33 @@ body,
     max-height: 220px;
   }
 }
+
+/* Phase 5: Invasions & Defenses */
+.raid-banner {
+  position: fixed;
+  top: max(64px, calc(env(safe-area-inset-top) + 56px));
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: min(92vw, 520px);
+  background: rgba(255, 243, 224, 0.96);
+  border: 2px solid #e27852;
+  border-radius: var(--radius-lg);
+  padding: 10px 15px;
+  box-shadow: 0 10px 26px rgba(168, 66, 36, 0.24);
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  font-size: 13.5px;
+  font-weight: 700;
+  z-index: 18;
+}
+
+.raid-badge {
+  background: linear-gradient(135deg, #e76c55, #c94b38);
+  color: #fff;
+  font-weight: 800;
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  white-space: nowrap;
+}

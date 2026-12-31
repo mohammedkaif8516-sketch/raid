@@ -3,6 +3,8 @@ export const LIMITS = {
   maxDragons: 12,
   maxNests: 6,
   maxRaidSize: 14,
+  maxTowers: 6,
+  maxWalls: 8,
   maxGatherNodes: 16
 };
 
@@ -153,4 +155,22 @@ export const BREEDING = {
 export const NEST_BUILD_COST = {
   driftwood: 2,
   meadow_stone: 2
+};
+
+export const DEFENSE_COSTS = {
+  tower: { driftwood: 2, meadow_stone: 3 },
+  wall: { driftwood: 2, meadow_stone: 2 },
+  repair: { driftwood: 1, meadow_stone: 1 }
+};
+
+export const COMBAT = {
+  towerRange: 25,
+  towerCooldown: 1.65,
+  towerDamage: 18,
+  dragonAttackCooldown: 1.5,
+  dragonBaseDamage: 16,
+  abilityCooldown: 4.5,
+  abilityRange: 10.5,
+  abilityBaseDamage: 30,
+  injuredRegenPerSec: 9.5
 };

@@ -6,7 +6,7 @@ import { getPaletteForGenes } from '../data/genes.js';
 import { getTerrainHeight } from '../world/terrain.js';
 
 export function isWildEggLocation(loc) {
-  return loc && loc !== 'carried' && loc !== 'nest';
+  return loc && loc !== 'carried' && loc !== 'nest' && loc !== 'raider_carried' && loc !== 'stolen';
 }
 
 export function getEggConditionMultiplier(egg, nest, nightFactor = 0) {
@@ -136,7 +136,7 @@ export class EggEntity {
   }
 
   syncVisibilityAndPosition(getNestWorldPos) {
-    if (this.record.hatched) {
+    if (this.record.hatched || this.record.location === 'raider_carried' || this.record.location === 'stolen') {
       this.eggPivot.visible = false;
       this.glowRing.visible = false;
       this.wildBeacon.visible = false;
@@ -206,7 +206,7 @@ export class EggEntity {
       }
     }
 
-    if (this.record.hatched) return;
+    if (this.record.hatched || this.record.location === 'raider_carried' || this.record.location === 'stolen') return;
 
     this.cracks.visible = this.record.progress >= 0.65;
     if (this.wildBeacon.visible) {

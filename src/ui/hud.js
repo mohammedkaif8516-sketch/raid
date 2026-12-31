@@ -1,8 +1,9 @@
-// @broodisle-phase4
-import { GRAPHICS_PRESETS, LIMITS, NEST_BUILD_COST, WORLD } from '../config.js';
+// @broodisle-phase5
+import { DEFENSE_COSTS, GRAPHICS_PRESETS, LIMITS, NEST_BUILD_COST, WORLD } from '../config.js';
 import { ELEMENTS, getGrowthStage, getNextGrowthStage } from '../data/dragons.js';
-import { COLOR_PALETTES, HORN_STYLES, RARE_MUTATIONS, SIZE_GENES, TAIL_STYLES, WING_STYLES } from '../data/genes.js';
+import { COLOR_PALETTES, HORN_STYLES, RARE_MUTATIONS, WING_STYLES } from '../data/genes.js';
 import { FLOATING_PLATFORMS, LANDMARKS, WEATHER_TYPES } from '../data/landmarks.js';
+import { DIFFICULTIES, RAIDER_COVE_CAMP } from '../data/raids.js';
 import { buildFamilyTree, previewOffspring } from '../systems/breeding.js';
 import { getEggConditionMultiplier, isWildEggLocation } from '../entities/egg.js';
 import { getTerrainHeight } from '../world/terrain.js';
@@ -12,7 +13,7 @@ const TUTORIAL_TEXT = [
   'Carry the warm egg back to a Nest near your cottage or pond.',
   'Keep the egg cozy in the nest — tap Warm or use a Hearth Ember!',
   'Your hatchling is here! Feed, pet, play, or train it to help it grow.',
-  'Press M (or Map) to explore all 10 island regions, discover 7 elemental eggs, swim, climb & soar!'
+  'Build towers & walls in 🛡️ Defend (V), press X for dragon abilities, and use 🗺️ Map (M) to explore!'
 ];
 
 function formatTimeOfDay(t) {
@@ -30,6 +31,7 @@ export class HudManager {
     this.settingsOpen = false;
     this.sanctuaryOpen = false;
     this.mapOpen = false;
+    this.defenseOpen = false;
     this.sanctuaryTab = 'breed';
     this.parentAId = null;
     this.parentBId = null;
@@ -49,9 +51,11 @@ export class HudManager {
         <div class="pill-group hud-interactive">
           <div class="pill" id="hud-day">Day 1 · ☀️ Morning</div>
           <div class="pill" id="hud-region">🏡 Home Village</div>
+          <div class="pill" id="hud-village-hp">🏘️ 100%</div>
           <div class="pill" id="hud-inv">🍒 0 · ✨ 0 · 🪵 0 · 🪨 0</div>
         </div>
         <div class="pill-group hud-interactive">
+          <button class="icon-btn" id="btn-defense" title="Village Defense & Build (V)">🛡️ Defend</button>
           <button class="icon-btn" id="btn-map" title="Island Map (M)">🗺️ Map</button>
           <button class="icon-btn" id="btn-sanctuary" title="Breeding & Family Tree (B)">🥚 Sanctuary</button>
           <button class="icon-btn" id="btn-weather" title="Cycle Gentle Weather">☀️ Clear</button>
@@ -59,6 +63,11 @@ export class HudManager {
           <button class="icon-btn" id="btn-mute" title="Toggle Audio">🔊</button>
           <button class="icon-btn" id="btn-settings" title="Settings">⚙️</button>
         </div>
+      </div>
+
+      <div class="raid-banner hud-interactive hidden" id="raid-banner">
+        <span class="raid-badge" id="raid-badge">⚠️ Warning</span>
+        <span id="raid-banner-text"></span>
       </div>
 
       <div class="tutorial-banner hud-interactive hidden" id="tutorial-banner">
@@ -84,7 +93,10 @@ export class HudManager {
           <div class="meter-track"><div class="meter-fill fill-stamina" id="flight-stamina-fill" style="width:100%"></div></div>
           <span id="flight-stamina-val">100</span>
         </div>
-        <button class="action-btn" id="btn-dismount-hud" style="width:100%;">⬇️ Land & Dismount (R)</button>
+        <div style="display:flex; gap:6px;">
+          <button class="action-btn primary" id="btn-flight-ability" style="flex:1;">✨ Power (X)</button>
+          <button class="action-btn" id="btn-dismount-hud" style="flex:1;">⬇️ Land (R)</button>
+        </div>
       </div>
 
       <div class="bottom-dock">
@@ -93,7 +105,7 @@ export class HudManager {
           <div id="companion-slot"></div>
         </div>
         <div class="controls-hint" id="controls-hint">
-          WASD Move · Space Jump · Drag Orbit · E Interact · R Ride · B Sanctuary · M Map
+          WASD Move · Space Jump · E Interact · X Ability · R Ride · V Defend · B Sanctuary · M Map
         </div>
       </div>
 
@@ -102,6 +114,7 @@ export class HudManager {
           <div class="joystick-knob" id="joy-knob"></div>
         </div>
         <div class="touch-actions" id="touch-ground-actions">
+          <button class="touch-circle accent" id="touch-ability">✨</button>
           <button class="touch-circle accent" id="touch-act">Act</button>
           <button class="touch-circle" id="touch-jump">Jump</button>
         </div>
@@ -110,8 +123,19 @@ export class HudManager {
             <button class="touch-circle flight-sm accent" id="touch-flight-up">Climb</button>
             <button class="touch-circle flight-sm accent" id="touch-flight-boost">Boost</button>
             <button class="touch-circle flight-sm" id="touch-flight-down">Dive</button>
-            <button class="touch-circle flight-sm" id="touch-flight-land">Land</button>
+            <button class="touch-circle flight-sm accent" id="touch-flight-power">✨</button>
+            <button class="touch-circle flight-sm" id="touch-flight-land" style="grid-column: span 2; width:100%; border-radius:999px; height:44px;">Land</button>
           </div>
+        </div>
+      </div>
+
+      <div class="modal-backdrop hud-interactive hidden" id="defense-modal">
+        <div class="modal-card modal-wide">
+          <div class="modal-header-row">
+            <h3 class="modal-title" style="margin:0;">🛡️ Village Defenses & Raids</h3>
+            <button class="icon-btn" id="btn-close-defense" style="min-height:34px; padding:4px 12px;">Close</button>
+          </div>
+          <div id="defense-body"></div>
         </div>
       </div>
 
@@ -127,9 +151,9 @@ export class HudManager {
               <canvas id="island-map-canvas" width="320" height="320"></canvas>
               <div class="map-legend">
                 <span>▲ You</span>
-                <span>🥚 Wild Egg</span>
-                <span>🪺 Nest</span>
+                <span>🥚 Egg</span>
                 <span>🐉 Dragon</span>
+                <span>🔴 Raider</span>
               </div>
             </div>
             <div class="landmark-list" id="landmark-list"></div>
@@ -155,6 +179,15 @@ export class HudManager {
       <div class="modal-backdrop hud-interactive hidden" id="settings-modal">
         <div class="modal-card">
           <h3 class="modal-title">Broodisle Settings</h3>
+
+          <div class="setting-row">
+            <span class="setting-label">Raid Difficulty</span>
+            <div class="preset-row" id="difficulty-row">
+              ${Object.values(DIFFICULTIES)
+                .map((d) => `<button class="preset-btn" data-difficulty="${d.id}">${d.name}</button>`)
+                .join('')}
+            </div>
+          </div>
 
           <div class="setting-row">
             <span class="setting-label">Graphics Quality</span>
@@ -183,10 +216,14 @@ export class HudManager {
 
     this.elDay = this.root.querySelector('#hud-day');
     this.elRegion = this.root.querySelector('#hud-region');
+    this.elVillageHp = this.root.querySelector('#hud-village-hp');
     this.elInv = this.root.querySelector('#hud-inv');
     this.elMute = this.root.querySelector('#btn-mute');
     this.elWeather = this.root.querySelector('#btn-weather');
     this.elTimeSkip = this.root.querySelector('#btn-time-skip');
+    this.elRaidBanner = this.root.querySelector('#raid-banner');
+    this.elRaidBadge = this.root.querySelector('#raid-badge');
+    this.elRaidText = this.root.querySelector('#raid-banner-text');
     this.elTutorial = this.root.querySelector('#tutorial-banner');
     this.elTutorialText = this.root.querySelector('#tutorial-text');
     this.elPrompt = this.root.querySelector('#interact-prompt');
@@ -197,6 +234,8 @@ export class HudManager {
     this.elSettings = this.root.querySelector('#settings-modal');
     this.elSanctuary = this.root.querySelector('#sanctuary-modal');
     this.elSanctuaryBody = this.root.querySelector('#sanctuary-body');
+    this.elDefenseModal = this.root.querySelector('#defense-modal');
+    this.elDefenseBody = this.root.querySelector('#defense-body');
     this.elMapModal = this.root.querySelector('#map-modal');
     this.elMapCanvas = this.root.querySelector('#island-map-canvas');
     this.elMapCount = this.root.querySelector('#map-discovered-count');
@@ -216,6 +255,13 @@ export class HudManager {
     this.elMute.addEventListener('click', () => this.cb.onToggleMute());
     this.elWeather.addEventListener('click', () => this.cb.onCycleWeather());
     this.elTimeSkip.addEventListener('click', () => this.cb.onToggleDayNight());
+
+    this.root.querySelector('#btn-defense').addEventListener('click', () => this.toggleDefense(true));
+    this.root.querySelector('#btn-close-defense').addEventListener('click', () => this.toggleDefense(false));
+    this.elDefenseModal.addEventListener('click', (e) => {
+      if (e.target === this.elDefenseModal) this.toggleDefense(false);
+    });
+
     this.root.querySelector('#btn-map').addEventListener('click', () => this.toggleMap(true));
     this.root.querySelector('#btn-close-map').addEventListener('click', () => this.toggleMap(false));
     this.elMapModal.addEventListener('click', (e) => {
@@ -249,6 +295,9 @@ export class HudManager {
     this.elPrompt.addEventListener('click', () => this.cb.onInteract());
     this.root.querySelector('#touch-act').addEventListener('click', () => this.cb.onInteract());
     this.root.querySelector('#touch-jump').addEventListener('click', () => this.cb.onJump());
+    this.root.querySelector('#touch-ability').addEventListener('click', () => this.cb.onCastAbility());
+    this.root.querySelector('#touch-flight-power').addEventListener('click', () => this.cb.onCastAbility());
+    this.root.querySelector('#btn-flight-ability').addEventListener('click', () => this.cb.onCastAbility());
     this.root.querySelector('#btn-dismount-hud').addEventListener('click', () => this.cb.onToggleMount());
     this.root.querySelector('#touch-flight-land').addEventListener('click', () => this.cb.onToggleMount());
 
@@ -267,8 +316,11 @@ export class HudManager {
 
     this.root.querySelector('#preset-row').addEventListener('click', (e) => {
       const btn = e.target.closest('[data-preset]');
-      if (!btn) return;
-      this.cb.onChangeGraphics(btn.dataset.preset);
+      if (btn) this.cb.onChangeGraphics(btn.dataset.preset);
+    });
+    this.root.querySelector('#difficulty-row').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-difficulty]');
+      if (btn) this.cb.onChangeDifficulty(btn.dataset.difficulty);
     });
 
     this.elToggleTouch.addEventListener('click', () => {
@@ -293,6 +345,7 @@ export class HudManager {
       this.toggleSettings(false);
       this.toggleSanctuary(false);
       this.toggleMap(false);
+      this.toggleDefense(false);
       this.tutorialDismissed = false;
       this.cb.onResetSave();
     });
@@ -348,6 +401,7 @@ export class HudManager {
     this.elSanctuary.classList.toggle('hidden', !open);
     if (open) {
       this.toggleMap(false);
+      this.toggleDefense(false);
       this.cb.onRequestRender();
     }
   }
@@ -357,6 +411,17 @@ export class HudManager {
     this.elMapModal.classList.toggle('hidden', !open);
     if (open) {
       this.toggleSanctuary(false);
+      this.toggleDefense(false);
+      this.cb.onRequestRender();
+    }
+  }
+
+  toggleDefense(open) {
+    this.defenseOpen = open;
+    this.elDefenseModal.classList.toggle('hidden', !open);
+    if (open) {
+      this.toggleSanctuary(false);
+      this.toggleMap(false);
       this.cb.onRequestRender();
     }
   }
@@ -366,7 +431,7 @@ export class HudManager {
     el.className = 'toast';
     el.textContent = message;
     this.elToastStack.appendChild(el);
-    setTimeout(() => el.remove(), 3400);
+    setTimeout(() => el.remove(), 3600);
   }
 
   setInteractPrompt(label) {
@@ -397,26 +462,24 @@ export class HudManager {
 
         if (h >= WORLD.waterLevel) {
           if (h < WORLD.waterLevel + 0.85 || (wz > 80 && h < 2.2)) {
-            r = 240; g = 216; b = 158; // Beach sand
+            r = 240; g = 216; b = 158;
           } else if (Math.hypot(wx - 68, wz + 74) < 34 && h > 5) {
-            r = 112; g = 88; b = 84; // Volcano basalt
+            r = 112; g = 88; b = 84;
             if (Math.hypot(wx - 68, wz + 74) < 9.5) { r = 242; g = 118; b = 62; }
           } else if (Math.hypot(wx + 8, wz + 94) < 38 && h > 9) {
-            r = 236; g = 246; b = 255; // Snowy peak
+            r = 236; g = 246; b = 255;
           } else if (Math.hypot(wx + 54, wz + 40) < 34) {
-            r = 82; g = 148; b = 84; // Whispering Forest
+            r = 82; g = 148; b = 84;
           } else {
-            r = 134; g = 194; b = 100; // Lush meadow
+            r = 134; g = 194; b = 100;
           }
-          // Subtle topographic contour shading
           const band = Math.floor(h / 4) * 5;
           r = Math.min(255, r + band);
           g = Math.min(255, g + band);
           b = Math.min(255, b + band);
         } else if (h > WORLD.waterLevel - 1.2) {
-          r = 98; g = 202; b = 218; // Shallow turquoise surf
+          r = 98; g = 202; b = 218;
         }
-
         const idx = (py * size + px) * 4;
         img.data[idx] = r;
         img.data[idx + 1] = g;
@@ -426,7 +489,6 @@ export class HudManager {
     }
     ctx.putImageData(img, 0, 0);
 
-    // Draw subtle outlines of Floating Sky Rocks on map
     const toMap = (v) => ((v / range) * 0.5 + 0.5) * size;
     ctx.fillStyle = 'rgba(255, 245, 200, 0.72)';
     ctx.strokeStyle = '#d99a3c';
@@ -442,7 +504,7 @@ export class HudManager {
     return off;
   }
 
-  _renderMapModal(state, worldMeta) {
+  _renderMapModal(state, worldMeta, raidInfo) {
     const discovered = new Set(state.world.discoveredLandmarks || ['home_village']);
     this.elMapCount.textContent = `${discovered.size} / ${LANDMARKS.length} Discovered`;
 
@@ -454,7 +516,6 @@ export class HudManager {
 
     ctx.drawImage(this._buildCachedTerrainMap(), 0, 0);
 
-    // Compass letters
     ctx.fillStyle = 'rgba(67, 47, 33, 0.72)';
     ctx.font = 'bold 11px sans-serif';
     ctx.textAlign = 'center';
@@ -463,71 +524,73 @@ export class HudManager {
     ctx.fillText('W', 12, size / 2 + 4);
     ctx.fillText('E', size - 12, size / 2 + 4);
 
-    // Nests
+    // Raider Cove Raft marker (highlighted when eggs are stolen)
+    const cx = toMap(RAIDER_COVE_CAMP.x);
+    const cz = toMap(RAIDER_COVE_CAMP.z);
+    ctx.fillStyle = raidInfo?.stolenCount > 0 ? '#e85d4c' : 'rgba(130, 87, 55, 0.7)';
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 1.6;
+    ctx.fillRect(cx - 5, cz - 5, 10, 10);
+    ctx.strokeRect(cx - 5, cz - 5, 10, 10);
+
     for (const nest of state.world.nests || []) {
-      const nx = toMap(nest.x);
-      const nz = toMap(nest.z);
       ctx.fillStyle = '#fff5d6';
       ctx.strokeStyle = '#9e6a38';
       ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.arc(nx, nz, 4.2, 0, Math.PI * 2);
+      ctx.arc(toMap(nest.x), toMap(nest.z), 4.2, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
     }
 
-    // Uncollected wild eggs
     for (const egg of state.eggs || []) {
       if (egg.hatched || !isWildEggLocation(egg.location)) continue;
       let ex = WORLD.eggSpawnPosition.x;
       let ez = WORLD.eggSpawnPosition.z;
-      if (egg.location === 'pond') {
-        ex = WORLD.pondEggSpawnPosition.x;
-        ez = WORLD.pondEggSpawnPosition.z;
-      } else if (egg.spawnPos) {
-        ex = egg.spawnPos.x;
-        ez = egg.spawnPos.z;
-      }
-      const mx = toMap(ex);
-      const mz = toMap(ez);
+      if (egg.location === 'pond') { ex = WORLD.pondEggSpawnPosition.x; ez = WORLD.pondEggSpawnPosition.z; }
+      else if (egg.spawnPos) { ex = egg.spawnPos.x; ez = egg.spawnPos.z; }
       ctx.fillStyle = ELEMENTS[egg.element]?.accent || '#ffe066';
       ctx.strokeStyle = '#5c3c28';
       ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.arc(mx, mz, 4.5, 0, Math.PI * 2);
+      ctx.arc(toMap(ex), toMap(ez), 4.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
     }
 
-    // Landmarks
     for (const lm of LANDMARKS) {
-      const lx = toMap(lm.x);
-      const lz = toMap(lm.z);
       const isDisc = discovered.has(lm.id);
       ctx.fillStyle = isDisc ? lm.color : 'rgba(67, 47, 33, 0.55)';
       ctx.strokeStyle = '#fffdf8';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(lx, lz, isDisc ? 6.5 : 5, 0, Math.PI * 2);
+      ctx.arc(toMap(lm.x), toMap(lm.z), isDisc ? 6.5 : 5, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
     }
 
-    // Dragons
     for (const d of state.dragons || []) {
       if (!d.pos) continue;
-      const dx = toMap(d.pos.x);
-      const dz = toMap(d.pos.z);
       ctx.fillStyle = COLOR_PALETTES[d.genes?.paletteId]?.primary || '#ef6a42';
       ctx.strokeStyle = '#fff';
       ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.arc(dx, dz, 4, 0, Math.PI * 2);
+      ctx.arc(toMap(d.pos.x), toMap(d.pos.z), 4, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
     }
 
-    // Player heading arrow
+    // Active Raiders on map
+    for (const rp of worldMeta?.raiderPositions || []) {
+      ctx.fillStyle = '#e54d42';
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(toMap(rp.x), toMap(rp.z), 4.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
     const px = toMap(worldMeta?.playerX ?? state.player.pos.x);
     const pz = toMap(worldMeta?.playerZ ?? state.player.pos.z);
     const yaw = worldMeta?.playerYaw ?? state.player.yaw ?? 0;
@@ -547,7 +610,6 @@ export class HudManager {
     ctx.stroke();
     ctx.restore();
 
-    // Landmark list with one-tap Fast Travel for discovered regions
     this.elLandmarkList.innerHTML = LANDMARKS.map((lm) => {
       const isDisc = discovered.has(lm.id);
       const isHere = worldMeta?.biomeId === lm.id;
@@ -565,7 +627,90 @@ export class HudManager {
     });
   }
 
-  render(state, flightInfo = null, nightFactor = 0, worldMeta = null) {
+  _renderDefenseModal(state, raidInfo) {
+    const inv = state.player.inventory;
+    const def = state.world.defenses;
+    const hpPct = Math.round((def.villageHp / (def.villageMaxHp || 100)) * 100);
+    const canTower =
+      (inv.driftwood || 0) >= DEFENSE_COSTS.tower.driftwood &&
+      (inv.meadow_stone || 0) >= DEFENSE_COSTS.tower.meadow_stone &&
+      def.towers.length < LIMITS.maxTowers;
+    const canWall =
+      (inv.driftwood || 0) >= DEFENSE_COSTS.wall.driftwood &&
+      (inv.meadow_stone || 0) >= DEFENSE_COSTS.wall.meadow_stone &&
+      def.walls.length < LIMITS.maxWalls;
+    const canRepair =
+      hpPct < 100 &&
+      (inv.driftwood || 0) >= DEFENSE_COSTS.repair.driftwood &&
+      (inv.meadow_stone || 0) >= DEFENSE_COSTS.repair.meadow_stone;
+
+    const stolenNote =
+      raidInfo?.stolenCount > 0
+        ? `<div class="warn-box">🏴‍☠️ <strong>${raidInfo.stolenCount} stolen egg(s)</strong> held at the southwest <strong>Raider Cove Raft</strong>! Fly or swim out (see red square on Map) and defeat the guards to reclaim them.</div>`
+        : '';
+
+    this.elDefenseBody.innerHTML = `
+      <div class="preview-card" style="margin-bottom:10px;">
+        <div class="card-header">
+          <div class="card-title">🏘️ Village Integrity</div>
+          <span class="stage-pill">${hpPct}% · Raids Repelled: ${state.world.raid.raidsRepelled || 0}</span>
+        </div>
+        <div class="meter-row">
+          <span>Health</span>
+          <div class="meter-track"><div class="meter-fill fill-mood" style="width:${hpPct}%"></div></div>
+          <span>${hpPct}%</span>
+        </div>
+        <div class="tree-sub">
+          Next scheduled raid: <strong>Day ${state.world.raid.nextRaidDay}</strong> · Difficulty: <strong>${(DIFFICULTIES[state.settings.difficulty] || DIFFICULTIES.normal).name}</strong>
+        </div>
+      </div>
+      ${stolenNote}
+      <div class="nest-list">
+        <div class="nest-row">
+          <div>
+            <strong>🗼 Sunstone Tower</strong> <span class="stage-pill">${def.towers.length}/${LIMITS.maxTowers}</span>
+            <div class="tree-sub">Auto-fires golden spark bolts at nearby sea &amp; air raiders (🪵 ${DEFENSE_COSTS.tower.driftwood}, 🪨 ${DEFENSE_COSTS.tower.meadow_stone})</div>
+          </div>
+          <button class="action-btn primary" id="btn-build-tower" ${!canTower ? 'disabled' : ''}>Build</button>
+        </div>
+        <div class="nest-row">
+          <div>
+            <strong>🧱 Meadow Palisade Wall</strong> <span class="stage-pill">${def.walls.length}/${LIMITS.maxWalls}</span>
+            <div class="tree-sub">Reduces raid damage to your village by 12% per section (🪵 ${DEFENSE_COSTS.wall.driftwood}, 🪨 ${DEFENSE_COSTS.wall.meadow_stone})</div>
+          </div>
+          <button class="action-btn primary" id="btn-build-wall" ${!canWall ? 'disabled' : ''}>Build</button>
+        </div>
+        <div class="nest-row">
+          <div>
+            <strong>🔨 Rebuild &amp; Repair Village</strong>
+            <div class="tree-sub">Restores +35% Village Integrity after raids (🪵 ${DEFENSE_COSTS.repair.driftwood}, 🪨 ${DEFENSE_COSTS.repair.meadow_stone})</div>
+          </div>
+          <button class="action-btn" id="btn-repair-village" ${!canRepair ? 'disabled' : ''}>Rebuild</button>
+        </div>
+      </div>
+      <div class="setting-row" style="margin-top:12px;">
+        <span class="setting-label">Raid Difficulty</span>
+        <div class="preset-row" id="def-diff-row">
+          ${Object.values(DIFFICULTIES)
+            .map((d) => `<button class="preset-btn ${d.id === state.settings.difficulty ? 'active' : ''}" data-def-diff="${d.id}">${d.name}</button>`)
+            .join('')}
+        </div>
+      </div>
+      <button class="action-btn primary" id="btn-trigger-raid" style="width:100%;" ${raidInfo?.phase !== 'calm' ? 'disabled' : ''}>
+        ${raidInfo?.phase === 'calm' ? '🔔 Call Raid Warning Now (Test / Challenge)' : '⚔️ Raid Already In Progress'}
+      </button>
+    `;
+
+    this.elDefenseBody.querySelector('#btn-build-tower')?.addEventListener('click', () => this.cb.onBuildDefense('tower'));
+    this.elDefenseBody.querySelector('#btn-build-wall')?.addEventListener('click', () => this.cb.onBuildDefense('wall'));
+    this.elDefenseBody.querySelector('#btn-repair-village')?.addEventListener('click', () => this.cb.onBuildDefense('repair'));
+    this.elDefenseBody.querySelector('#btn-trigger-raid')?.addEventListener('click', () => this.cb.onTriggerRaidNow());
+    this.elDefenseBody.querySelectorAll('[data-def-diff]').forEach((b) => {
+      b.addEventListener('click', () => this.cb.onChangeDifficulty(b.dataset.defDiff));
+    });
+  }
+
+  render(state, flightInfo = null, nightFactor = 0, worldMeta = null, raidInfo = null) {
     const isFlying = Boolean(flightInfo && flightInfo.active);
     this.elFlightHud.classList.toggle('hidden', !isFlying);
     this.elTouchGround.classList.toggle('hidden', isFlying);
@@ -576,13 +721,15 @@ export class HudManager {
       this.elFlightAlt.textContent = `Alt ${flightInfo.altitude}m`;
       this.elFlightStaminaFill.style.width = `${flightInfo.stamina}%`;
       this.elFlightStaminaVal.textContent = String(flightInfo.stamina);
-      this.elControlsHint.textContent = 'WASD Steer · Space Climb · C Descend · Shift Boost · Drag Look · R Land · M Map';
+      this.elControlsHint.textContent = 'WASD Steer · Space Climb · C Dive · Shift Boost · X Ability · R Land · M Map';
     } else {
-      this.elControlsHint.textContent = 'WASD Move · Space Jump · Drag Orbit · E Interact · R Ride · B Sanctuary · M Map';
+      this.elControlsHint.textContent = 'WASD Move · Space Jump · E Interact · X Ability · R Ride · V Defend · B Sanctuary · M Map';
     }
 
     this.elDay.textContent = `Day ${state.world.day} · ${formatTimeOfDay(state.world.timeOfDay)}`;
     this.elTimeSkip.textContent = nightFactor > 0.35 ? '☀️ Day' : '✨ Night';
+    const vHp = Math.round((state.world.defenses.villageHp / (state.world.defenses.villageMaxHp || 100)) * 100);
+    this.elVillageHp.textContent = `🏘️ ${vHp}%`;
 
     const wSpec = WEATHER_TYPES.find((w) => w.id === state.world.weather) || WEATHER_TYPES[0];
     this.elWeather.textContent = `${nightFactor > 0.35 ? wSpec.nightIcon : wSpec.icon} ${nightFactor > 0.35 ? wSpec.nightName : wSpec.name}`;
@@ -598,8 +745,29 @@ export class HudManager {
     this.root.querySelectorAll('[data-preset]').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.preset === state.settings.graphics);
     });
+    this.root.querySelectorAll('[data-difficulty]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.difficulty === state.settings.difficulty);
+    });
 
-    if (!this.tutorialDismissed && state.tutorialStep < TUTORIAL_TEXT.length) {
+    // Raid status banner (Warning / Active / Stolen Egg Recovery)
+    if (raidInfo && raidInfo.phase === 'warning') {
+      this.elRaidBanner.classList.remove('hidden');
+      this.elRaidBadge.textContent = `⚠️ ${raidInfo.warningSeconds}s`;
+      this.elRaidText.textContent = `${raidInfo.waveTitle} approaching from ${raidInfo.approachName}! Set dragons to Attack or Guard.`;
+    } else if (raidInfo && raidInfo.phase === 'active') {
+      this.elRaidBanner.classList.remove('hidden');
+      this.elRaidBadge.textContent = `⚔️ ${raidInfo.aliveCount}/${raidInfo.totalInWave}`;
+      this.elRaidText.textContent = `${raidInfo.waveTitle} — Press X to cast your dragon's elemental ability!`;
+    } else if (raidInfo && raidInfo.stolenCount > 0) {
+      this.elRaidBanner.classList.remove('hidden');
+      this.elRaidBadge.textContent = '🏴‍☠️ Recovery';
+      this.elRaidText.textContent = `${raidInfo.stolenCount} egg(s) held at southwest Raider Cove Raft! Defeat ${raidInfo.campGuardsAlive} guard(s) to reclaim.`;
+    } else {
+      this.elRaidBanner.classList.add('hidden');
+    }
+
+    const showTut = !this.tutorialDismissed && state.tutorialStep < TUTORIAL_TEXT.length && this.elRaidBanner.classList.contains('hidden');
+    if (showTut) {
       this.elTutorialText.textContent = TUTORIAL_TEXT[state.tutorialStep];
       this.elTutorial.classList.remove('hidden');
     } else {
@@ -612,7 +780,7 @@ export class HudManager {
           const active = d.id === state.selectedDragonId || (!state.selectedDragonId && d === state.dragons[0]);
           const pal = COLOR_PALETTES[d.genes.paletteId]?.primary || '#eb744c';
           return `<button class="roster-chip ${active ? 'active' : ''}" data-select-dragon="${d.id}">
-            <span class="swatch-dot" style="background:${pal}"></span>${d.name}
+            <span class="swatch-dot" style="background:${pal}"></span>${d.name}${d.injured ? ' 💤' : ''}
           </button>`;
         })
         .join('');
@@ -627,7 +795,7 @@ export class HudManager {
     const nestingEggs = state.eggs.filter((e) => !e.hatched && e.location === 'nest');
 
     if (activeDragon) {
-      this._renderDragonCard(activeDragon, inv, isFlying, nestingEggs, state.world.nests, nightFactor);
+      this._renderDragonCard(activeDragon, inv, isFlying, nestingEggs, state.world.nests, nightFactor, worldMeta?.abilityCd || 0);
     } else if (nestingEggs.length > 0) {
       this._renderEggCard(nestingEggs[0], inv, state.world.nests, nightFactor);
     } else {
@@ -635,7 +803,8 @@ export class HudManager {
     }
 
     if (this.sanctuaryOpen) this._renderSanctuary(state, nightFactor);
-    if (this.mapOpen) this._renderMapModal(state, worldMeta);
+    if (this.mapOpen) this._renderMapModal(state, worldMeta, raidInfo);
+    if (this.defenseOpen) this._renderDefenseModal(state, raidInfo);
   }
 
   _renderEggCard(egg, inv, nests, nightFactor) {
@@ -668,7 +837,7 @@ export class HudManager {
     this.elCompanion.querySelector('#btn-use-ember')?.addEventListener('click', () => this.cb.onWarmEgg(egg.id, true));
   }
 
-  _renderDragonCard(dragon, inv, isFlying, nestingEggs, nests, nightFactor) {
+  _renderDragonCard(dragon, inv, isFlying, nestingEggs, nests, nightFactor, abilityCd = 0) {
     const stage = getGrowthStage(dragon.xp);
     const nextStage = getNextGrowthStage(dragon.xp);
     const elem = ELEMENTS[dragon.element] || ELEMENTS.fire;
@@ -677,12 +846,18 @@ export class HudManager {
     const horns = HORN_STYLES[dragon.genes.hornStyle]?.name || 'Nubs';
     const mut = dragon.genes.mutation ? ` · ⭐ ${RARE_MUTATIONS[dragon.genes.mutation]?.name}` : '';
     const berries = inv.sunberry || 0;
-    const xpLabel = nextStage ? `${dragon.xp}/${nextStage.minXp} XP` : 'Max Stage';
+    const hpVal = Math.round(dragon.hp ?? 100);
+    const xpLabel = nextStage ? `${dragon.xp}/${nextStage.minXp} XP` : 'Max';
     const rideLabel = isFlying
-      ? `⬇️ Dismount ${dragon.name} (R)`
+      ? `⬇️ Dismount (R)`
       : stage.canRide
       ? `🪽 Ride ${dragon.name} (R)`
-      : `🔒 Ride at Adult (${dragon.xp}/260 XP)`;
+      : `🔒 Ride at Adult (${dragon.xp}/260)`;
+    const powerLabel = dragon.injured
+      ? '💤 Recovering...'
+      : abilityCd > 0.1
+      ? `⏳ ${abilityCd.toFixed(1)}s`
+      : `✨ ${elem.abilityName} (X)`;
 
     let eggStrip = '';
     if (nestingEggs.length > 0) {
@@ -705,14 +880,14 @@ export class HudManager {
         </div>
         <div class="card-meta">${elem.name} · ${dragon.temperament} · ${pal}, ${wings}, ${horns}${mut}</div>
         <div class="meter-row">
+          <span>Health</span>
+          <div class="meter-track"><div class="meter-fill fill-mood" style="width:${hpVal}%"></div></div>
+          <span>${hpVal}</span>
+        </div>
+        <div class="meter-row">
           <span>Hunger</span>
           <div class="meter-track"><div class="meter-fill fill-hunger" style="width:${Math.round(dragon.hunger)}%"></div></div>
           <span>${Math.round(dragon.hunger)}</span>
-        </div>
-        <div class="meter-row">
-          <span>Mood</span>
-          <div class="meter-track"><div class="meter-fill fill-mood" style="width:${Math.round(dragon.mood)}%"></div></div>
-          <span>${Math.round(dragon.mood)}</span>
         </div>
         <div class="meter-row">
           <span>Bond</span>
@@ -725,8 +900,9 @@ export class HudManager {
           <button class="action-btn" id="btn-play" ${isFlying ? 'disabled' : ''}>✨ Play</button>
           <button class="action-btn" id="btn-train" ${isFlying ? 'disabled' : ''}>🎯 Train</button>
         </div>
-        <div class="ride-btn-row">
-          <button class="action-btn ride-btn-full" id="btn-ride" ${!stage.canRide && !isFlying ? 'disabled' : ''}>${rideLabel}</button>
+        <div class="action-grid" style="margin-top:7px;">
+          <button class="action-btn primary" id="btn-cast-power" ${dragon.injured || abilityCd > 0.1 ? 'disabled' : ''}>${powerLabel}</button>
+          <button class="action-btn ride-btn-full" id="btn-ride" ${(!stage.canRide && !isFlying) || dragon.injured ? 'disabled' : ''}>${rideLabel}</button>
         </div>
         <div class="order-row">
           <button class="order-toggle" id="btn-sleep" ${isFlying ? 'disabled' : ''}>${dragon.resting ? '☀️ Wake' : '💤 Rest'}</button>
@@ -740,6 +916,7 @@ export class HudManager {
     this.elCompanion.querySelector('#btn-pet')?.addEventListener('click', () => this.cb.onDragonAction('pet'));
     this.elCompanion.querySelector('#btn-play')?.addEventListener('click', () => this.cb.onDragonAction('play'));
     this.elCompanion.querySelector('#btn-train')?.addEventListener('click', () => this.cb.onDragonAction('train'));
+    this.elCompanion.querySelector('#btn-cast-power')?.addEventListener('click', () => this.cb.onCastAbility());
     this.elCompanion.querySelector('#btn-ride')?.addEventListener('click', () => this.cb.onToggleMount());
     this.elCompanion.querySelector('#btn-sleep')?.addEventListener('click', () => this.cb.onDragonAction('toggleSleep'));
     this.elCompanion.querySelector('#btn-order')?.addEventListener('click', () => this.cb.onToggleOrder());
@@ -759,7 +936,7 @@ export class HudManager {
         this.elSanctuaryBody.innerHTML = `
           <div class="empty-note">
             Hatch at least <strong>2 dragons</strong> and train them to <strong>Adult (260 XP)</strong> to breed!<br/>
-            Tip: Open <strong>🗺️ Map</strong> to find wild elemental eggs across the pond, forest, cliffs, caves, snowy peak &amp; floating sky rocks!
+            Tip: Open <strong>🗺️ Map</strong> to find wild elemental eggs across Broodisle!
           </div>
         `;
         return;
@@ -786,15 +963,13 @@ export class HudManager {
       const renderChips = (list, limit = 3) =>
         list
           .slice(0, limit)
-          .map(
-            (item) => `<span class="trait-chip">${item.color ? `<span class="swatch-dot" style="background:${item.color}"></span>` : ''}${item.name} <strong>${item.pct}%</strong></span>`
-          )
+          .map((item) => `<span class="trait-chip">${item.color ? `<span class="swatch-dot" style="background:${item.color}"></span>` : ''}${item.name} <strong>${item.pct}%</strong></span>`)
           .join('');
 
       let statusBanner = '';
       if (!preview.valid) statusBanner = `<div class="warn-box">⚠️ ${preview.reason}</div>`;
       else if (!freeNest) statusBanner = `<div class="warn-box">🪺 All nests are occupied! Hatch an egg or build a new nest.</div>`;
-      else if (atDragonCap) statusBanner = `<div class="warn-box">🐉 Island dragon cap (${LIMITS.maxDragons}) reached (editable in src/config.js).</div>`;
+      else if (atDragonCap) statusBanner = `<div class="warn-box">🐉 Island dragon cap (${LIMITS.maxDragons}) reached.</div>`;
       else statusBanner = `<div class="ok-box">✨ Compatible pair! Egg will be placed in <strong>${freeNest.name}</strong>.</div>`;
 
       this.elSanctuaryBody.innerHTML = `

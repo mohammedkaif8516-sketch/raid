@@ -1,20 +1,24 @@
-// @broodisle-phase3
+// @broodisle-phase5
 import * as THREE from 'three';
-import { DRAGON, WORLD } from '../config.js';
+import { COMBAT, DRAGON, WORLD } from '../config.js';
 import { ELEMENTS, getGrowthStage, TEMPERAMENTS } from '../data/dragons.js';
 import { getPaletteForGenes, HORN_STYLES, SIZE_GENES, WING_STYLES } from '../data/genes.js';
-import { getSupportHeight, getTerrainHeight } from '../world/terrain.js';
+import { getSupportHeight } from '../world/terrain.js';
 
 export class DragonEntity {
   constructor(record, shadowsEnabled, followIndex = 0) {
     this.record = record;
+    if (typeof this.record.hp !== 'number') this.record.hp = 100;
+    if (typeof this.record.maxHp !== 'number') this.record.maxHp = 100;
+    if (typeof this.record.injured !== 'boolean') this.record.injured = false;
+
     this.shadowsEnabled = shadowsEnabled;
     this.followIndex = followIndex;
     this.group = new THREE.Group();
 
     const startX = record.pos?.x ?? WORLD.nestPosition.x;
     const startZ = record.pos?.z ?? WORLD.nestPosition.z + 1.2;
-    this.pos = new THREE.Vector3(startX, getTerrainHeight(startX, startZ), startZ);
+    this.pos = new THREE.Vector3(startX, getSupportHeight(startX, startZ, 2), startZ);
     this.yaw = 0;
 
     this.animState = 'idle';
@@ -24,6 +28,8 @@ export class DragonEntity {
     this.currentStageId = null;
     this.isMounted = false;
     this.flightFlapPhase = 0;
+    this.abilityCooldown = 0;
+    this.autoAttackCooldown = 0;
     this.fxParticles = [];
 
     this._buildRig();
@@ -32,9 +38,7 @@ export class DragonEntity {
   }
 
   _buildRig() {
-    if (this.rig) {
-      this.group.remove(this.rig);
-    }
+    if (this.rig) this.group.remove(this.rig);
 
     const stage = getGrowthStage(this.record.xp);
     this.currentStageId = stage.id;
@@ -46,17 +50,8 @@ export class DragonEntity {
     const hornSpec = HORN_STYLES[genes.hornStyle] || HORN_STYLES.nub;
     const sizeSpec = SIZE_GENES[genes.sizeId] || SIZE_GENES.standard;
 
-    const matPrimary = new THREE.MeshStandardMaterial({
-      color: palette.primary,
-      roughness: 0.7,
-      metalness: 0.04,
-      flatShading: true
-    });
-    const matBelly = new THREE.MeshStandardMaterial({
-      color: palette.belly,
-      roughness: 0.82,
-      flatShading: true
-    });
+    const matPrimary = new THREE.MeshStandardMaterial({ color: palette.primary, roughness: 0.7, metalness: 0.04, flatShading: true });
+    const matBelly = new THREE.MeshStandardMaterial({ color: palette.belly, roughness: 0.82, flatShading: true });
     const matWing = new THREE.MeshStandardMaterial({
       color: genes.mutation === 'iridescent_wings' ? elem.accent : palette.wing,
       emissive: genes.mutation === 'iridescent_wings' ? elem.emissive : '#000000',
@@ -83,7 +78,6 @@ export class DragonEntity {
     this.bodyPivot.position.y = 0.68;
     this.rig.add(this.bodyPivot);
 
-    // Sculpted rounded storybook torso + chest puff
     const torso = new THREE.Mesh(new THREE.IcosahedronGeometry(0.58, 1), matPrimary);
     torso.scale.set(0.92, 0.86, 1.32);
     torso.castShadow = this.shadowsEnabled;
@@ -94,7 +88,6 @@ export class DragonEntity {
     chest.scale.set(0.88, 0.74, 1.18);
     this.bodyPivot.add(chest);
 
-    // Dorsal ridge spines
     for (let i = 0; i < 4; i++) {
       const ridge = new THREE.Mesh(new THREE.ConeGeometry(0.085, 0.21, 5), matAccent);
       ridge.position.set(0, 0.49 - i * 0.04, 0.34 - i * 0.28);
@@ -102,24 +95,16 @@ export class DragonEntity {
       this.bodyPivot.add(ridge);
     }
 
-    // Visible Rare Mutation: Starlight Speckles along back & flanks
     if (genes.mutation === 'starlight_speckles') {
       const speckMat = new THREE.MeshBasicMaterial({ color: '#fff7c2' });
       const speckGeo = new THREE.OctahedronGeometry(0.055, 0);
-      for (const [sx, sy, sz] of [
-        [-0.36, 0.24, 0.18],
-        [0.36, 0.24, 0.18],
-        [-0.42, 0.14, -0.22],
-        [0.42, 0.14, -0.22],
-        [0, 0.42, -0.52]
-      ]) {
+      for (const [sx, sy, sz] of [[-0.36, 0.24, 0.18], [0.36, 0.24, 0.18], [-0.42, 0.14, -0.22], [0.42, 0.14, -0.22], [0, 0.42, -0.52]]) {
         const sp = new THREE.Mesh(speckGeo, speckMat);
         sp.position.set(sx, sy, sz);
         this.bodyPivot.add(sp);
       }
     }
 
-    // Rider saddle anchor & cozy leather saddle (Adult/Elder)
     this.saddleAnchor = new THREE.Object3D();
     this.saddleAnchor.position.set(0, 0.56, 0.06);
     this.bodyPivot.add(this.saddleAnchor);
@@ -138,7 +123,6 @@ export class DragonEntity {
       this.bodyPivot.add(seat, backRest, trim);
     }
 
-    // Head with sculpted cheeks, nostrils & expressive eyes
     this.headPivot = new THREE.Group();
     this.headPivot.position.set(0, 0.32, 0.64);
     this.headPivot.scale.setScalar(stage.headScale);
@@ -147,23 +131,18 @@ export class DragonEntity {
     const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.28, 0.44, 7), matPrimary);
     neck.position.set(0, 0.06, 0.02);
     neck.rotation.x = 0.38;
-    this.headPivot.add(neck);
-
     const head = new THREE.Mesh(new THREE.IcosahedronGeometry(0.39, 1), matPrimary);
     head.position.set(0, 0.28, 0.22);
     head.scale.set(1.06, 0.92, 1.08);
     head.castShadow = this.shadowsEnabled;
-    this.headPivot.add(head);
-
     const snout = new THREE.Mesh(new THREE.IcosahedronGeometry(0.24, 1), matPrimary);
     snout.position.set(0, 0.21, 0.55);
     snout.scale.set(1.06, 0.74, 0.98);
     const jaw = new THREE.Mesh(new THREE.IcosahedronGeometry(0.19, 1), matBelly);
     jaw.position.set(0, 0.11, 0.47);
     jaw.scale.set(0.96, 0.5, 0.92);
-    this.headPivot.add(snout, jaw);
+    this.headPivot.add(neck, head, snout, jaw);
 
-    // Cute nostrils & rosy cheek frills
     for (const side of [-1, 1]) {
       const nostril = new THREE.Mesh(new THREE.SphereGeometry(0.028, 5, 4), matEye);
       nostril.position.set(side * 0.09, 0.25, 0.74);
@@ -174,7 +153,6 @@ export class DragonEntity {
       this.headPivot.add(nostril, cheek);
     }
 
-    // Golden Crest Mutation crown halo
     if (genes.mutation === 'golden_crest') {
       const halo = new THREE.Mesh(
         new THREE.TorusGeometry(0.24, 0.032, 6, 14),
@@ -185,7 +163,20 @@ export class DragonEntity {
       this.headPivot.add(halo);
     }
 
-    // Expressive eyes with dual catchlights
+    // Gentle dizzy stars when resting from a cartoon bonk
+    this.restStars = new THREE.Group();
+    this.restStars.position.set(0, 0.85, 0.22);
+    this.restStars.visible = Boolean(this.record.injured);
+    const starGeo = new THREE.OctahedronGeometry(0.08, 0);
+    const starMat = new THREE.MeshBasicMaterial({ color: '#ffe580' });
+    for (let i = 0; i < 3; i++) {
+      const st = new THREE.Mesh(starGeo, starMat);
+      const a = (i / 3) * Math.PI * 2;
+      st.position.set(Math.cos(a) * 0.32, 0, Math.sin(a) * 0.32);
+      this.restStars.add(st);
+    }
+    this.headPivot.add(this.restStars);
+
     this.eyes = [];
     for (const side of [-1, 1]) {
       const eyeGroup = new THREE.Group();
@@ -198,16 +189,13 @@ export class DragonEntity {
       this.eyes.push(eyeGroup);
     }
 
-    // Gene-driven horns
     for (const side of [-1, 1]) {
       const hornGroup = new THREE.Group();
       hornGroup.position.set(side * 0.18, 0.54, 0.1);
       hornGroup.rotation.set(-0.55, 0, -side * 0.32);
-
       const hMain = new THREE.Mesh(new THREE.ConeGeometry(0.072, hornSpec.length, 6), matAccent);
       hMain.position.y = hornSpec.length * 0.5;
       hornGroup.add(hMain);
-
       if (genes.hornStyle === 'antler') {
         const branch = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.26, 5), matAccent);
         branch.position.set(side * 0.09, hornSpec.length * 0.55, 0);
@@ -223,7 +211,6 @@ export class DragonEntity {
       this.headPivot.add(hornGroup);
     }
 
-    // Gene-driven wings with finger-strut ribs
     this.leftWingPivot = new THREE.Group();
     this.leftWingPivot.position.set(-0.4, 0.28, 0.08);
     this.rightWingPivot = new THREE.Group();
@@ -232,13 +219,11 @@ export class DragonEntity {
     const buildWingMesh = (side) => {
       const wGroup = new THREE.Group();
       const span = 0.94 * wingSpec.spanMul * stage.wingScale;
-
       const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.072, span * 0.88, 5), matPrimary);
       arm.rotation.z = side * Math.PI * 0.5;
       arm.position.set(side * span * 0.42, 0.08, -0.04);
       wGroup.add(arm);
 
-      // Wing finger struts
       for (const ribFrac of [0.35, 0.65]) {
         const rib = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.03, 0.44, 4), matPrimary);
         rib.rotation.x = Math.PI * 0.5;
@@ -285,7 +270,6 @@ export class DragonEntity {
     this.rightWingPivot.add(buildWingMesh(1));
     this.bodyPivot.add(this.leftWingPivot, this.rightWingPivot);
 
-    // Articulated tail with gene-driven tip
     this.tailPivot = new THREE.Group();
     this.tailPivot.position.set(0, -0.02, -0.68);
     this.bodyPivot.add(this.tailPivot);
@@ -305,13 +289,10 @@ export class DragonEntity {
     this.tailTipPivot.add(tail2);
 
     let tipMesh;
-    if (genes.tailStyle === 'tuft') {
-      tipMesh = new THREE.Mesh(new THREE.IcosahedronGeometry(0.19, 0), matAccent);
-    } else if (genes.tailStyle === 'fin') {
-      tipMesh = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.3, 0.36), matWing);
-    } else if (genes.tailStyle === 'star') {
-      tipMesh = new THREE.Mesh(new THREE.OctahedronGeometry(0.2, 0), matAccent);
-    } else {
+    if (genes.tailStyle === 'tuft') tipMesh = new THREE.Mesh(new THREE.IcosahedronGeometry(0.19, 0), matAccent);
+    else if (genes.tailStyle === 'fin') tipMesh = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.3, 0.36), matWing);
+    else if (genes.tailStyle === 'star') tipMesh = new THREE.Mesh(new THREE.OctahedronGeometry(0.2, 0), matAccent);
+    else {
       tipMesh = new THREE.Mesh(new THREE.ConeGeometry(0.19, 0.3, 4), matAccent);
       tipMesh.rotation.x = -Math.PI * 0.5;
     }
@@ -320,12 +301,7 @@ export class DragonEntity {
 
     const legGeo = new THREE.CapsuleGeometry(0.13, 0.26, 4, 6);
     this.legs = [];
-    for (const [lx, ly, lz] of [
-      [-0.32, -0.44, 0.38],
-      [0.32, -0.44, 0.38],
-      [-0.34, -0.44, -0.34],
-      [0.34, -0.44, -0.34]
-    ]) {
+    for (const [lx, ly, lz] of [[-0.32, -0.44, 0.38], [0.32, -0.44, 0.38], [-0.34, -0.44, -0.34], [0.34, -0.44, -0.34]]) {
       const leg = new THREE.Mesh(legGeo, matPrimary);
       leg.position.set(lx, ly, lz);
       leg.castShadow = this.shadowsEnabled;
@@ -357,6 +333,86 @@ export class DragonEntity {
     }
   }
 
+  // Dragons never die: reaching 0 HP puts them into a cozy resting recovery state
+  takeCartoonBonk(amount, audio) {
+    const r = this.record;
+    if (r.injured) return false;
+    r.hp = Math.max(0, (r.hp ?? 100) - amount);
+    this.spawnReactionFx('#ffe066');
+    audio?.playCartoonBoing();
+    if (r.hp <= 0) {
+      r.injured = true;
+      r.resting = true;
+      this.animState = 'sleep';
+      this.restStars.visible = true;
+      return true;
+    }
+    return false;
+  }
+
+  castAbility(hostiles, defensesFx, audio, allDragonEntities, onRaiderDefeated) {
+    const r = this.record;
+    if (r.injured) return { ok: false, reason: `${r.name} is resting and recovering!` };
+    if (this.abilityCooldown > 0) return { ok: false, reason: `Recharging (${this.abilityCooldown.toFixed(1)}s)` };
+
+    const stage = getGrowthStage(r.xp);
+    const stageMul = stage.id === 'elder' ? 1.5 : stage.id === 'adult' ? 1.25 : stage.id === 'juvenile' ? 1.0 : 0.78;
+    const elemId = r.element || 'fire';
+    const elem = ELEMENTS[elemId] || ELEMENTS.fire;
+
+    this.abilityCooldown = COMBAT.abilityCooldown;
+    this.actionTimer = 0.7;
+    if (!this.isMounted) this.animState = 'play';
+    defensesFx.spawnElementalBurst(this.pos, elemId, 5.2);
+    this.spawnReactionFx(elem.accent);
+    audio?.playAbilityCast();
+
+    // Light / Earth give supportive buffs to nearby dragons
+    if (elemId === 'light' || elemId === 'earth') {
+      for (const ally of allDragonEntities) {
+        ally.record.hp = Math.min(ally.record.maxHp || 100, (ally.record.hp || 100) + 28);
+        ally.record.stamina = Math.min(100, (ally.record.stamina || 100) + 25);
+        ally.spawnReactionFx(elem.accent);
+      }
+    }
+
+    const baseDamage = Math.round(COMBAT.abilityBaseDamage * stageMul);
+    const slowSec = elemId === 'frost' ? 4.5 : elemId === 'water' ? 3.0 : 1.0;
+    const range = COMBAT.abilityRange + (this.isMounted ? 6 : 0);
+
+    let hits = 0;
+    for (const raider of hostiles) {
+      const dist = this.pos.distanceTo(raider.pos);
+      if (dist <= range) {
+        const knock = raider.pos.clone().sub(this.pos).setY(0).normalize();
+        const defeated = raider.takeCartoonHit(baseDamage, knock, slowSec);
+        hits++;
+        if (defeated) onRaiderDefeated?.(raider);
+      }
+    }
+
+    // If no raider was close enough for AoE, fire a homing elemental spark bolt at nearest hostile within 28m
+    if (hits === 0 && hostiles.length > 0) {
+      let nearest = null;
+      let bestD = 28;
+      for (const raider of hostiles) {
+        const d = this.pos.distanceTo(raider.pos);
+        if (d < bestD) {
+          bestD = d;
+          nearest = raider;
+        }
+      }
+      if (nearest) {
+        const origin = this.pos.clone().add(new THREE.Vector3(0, 1.2, 0));
+        defensesFx.spawnCartoonBolt(origin, nearest, elemId, baseDamage, slowSec);
+        hits = 1;
+      }
+    }
+
+    r.xp += hits > 0 ? 12 : 4;
+    return { ok: true, abilityName: elem.abilityName, hits };
+  }
+
   setMounted(mounted) {
     this.isMounted = mounted;
     if (mounted) {
@@ -384,6 +440,12 @@ export class DragonEntity {
       r.hunger = Math.min(100, r.hunger + DRAGON.feedHungerRestore);
       r.mood = Math.min(100, r.mood + DRAGON.feedMoodBoost);
       r.bond = Math.min(100, r.bond + DRAGON.bondGainFeed);
+      r.hp = Math.min(r.maxHp || 100, (r.hp || 100) + 22);
+      if (r.injured && r.hp >= 60) {
+        r.injured = false;
+        r.resting = false;
+        this.restStars.visible = false;
+      }
       r.xp += DRAGON.xpPerCareAction;
       this.spawnReactionFx('#ffd166');
       audio?.playFeed();
@@ -435,6 +497,7 @@ export class DragonEntity {
   }
 
   updateMountedFlight(dt, elapsed, flightState) {
+    if (this.abilityCooldown > 0) this.abilityCooldown = Math.max(0, this.abilityCooldown - dt);
     const { flapping, boosting, pitch, roll, speedRatio } = flightState;
     this.group.position.copy(this.pos);
     this.group.rotation.order = 'YXZ';
@@ -454,15 +517,12 @@ export class DragonEntity {
       this.bodyPivot.position.y = THREE.MathUtils.lerp(this.bodyPivot.position.y, 0.68, dt * 7);
     }
 
-    for (const leg of this.legs) {
-      leg.rotation.x = THREE.MathUtils.lerp(leg.rotation.x, 1.05, dt * 10);
-    }
+    for (const leg of this.legs) leg.rotation.x = THREE.MathUtils.lerp(leg.rotation.x, 1.05, dt * 10);
     this.headPivot.rotation.x = THREE.MathUtils.lerp(this.headPivot.rotation.x, -0.08 - pitch * 0.4, dt * 8);
     this.headPivot.rotation.y = THREE.MathUtils.lerp(this.headPivot.rotation.y, -roll * 0.55, dt * 8);
     const tailWave = Math.sin(elapsed * (4.5 + speedRatio * 4)) * 0.18;
     this.tailPivot.rotation.y = tailWave - roll * 0.35;
     this.tailTipPivot.rotation.y = tailWave * 1.4;
-
     this._updateFx(dt);
   }
 
@@ -481,23 +541,77 @@ export class DragonEntity {
     }
   }
 
-  update(dt, elapsed, player, nestWorldPos, colliders, allDragonEntities = []) {
+  update(dt, elapsed, player, nestWorldPos, colliders, allDragonEntities = [], hostiles = [], defensesFx = null, audio = null, onRaiderDefeated = null) {
     const r = this.record;
-    if (r.breedCooldown > 0) {
-      r.breedCooldown = Math.max(0, r.breedCooldown - dt);
-    }
+    if (r.breedCooldown > 0) r.breedCooldown = Math.max(0, r.breedCooldown - dt);
+    if (this.abilityCooldown > 0) this.abilityCooldown = Math.max(0, this.abilityCooldown - dt);
+    if (this.autoAttackCooldown > 0) this.autoAttackCooldown = Math.max(0, this.autoAttackCooldown - dt);
     if (this.isMounted) return;
 
     r.hunger = Math.max(10, r.hunger - (DRAGON.hungerDecayPerMin / 60) * dt);
     r.mood = Math.max(15, r.mood - (DRAGON.moodDecayPerMin / 60) * dt);
-    if (r.resting) r.stamina = Math.min(100, r.stamina + dt * 5);
+
+    // Gentle HP recovery (faster when resting or injured; dragons never die)
+    const regenRate = r.injured || r.resting ? COMBAT.injuredRegenPerSec : 2.2;
+    r.hp = Math.min(r.maxHp || 100, (r.hp ?? 100) + regenRate * dt);
+    if (r.resting) r.stamina = Math.min(100, r.stamina + dt * 6);
+    if (r.injured && r.hp >= 65) {
+      r.injured = false;
+      r.resting = false;
+      this.animState = 'idle';
+      this.restStars.visible = false;
+      this.spawnReactionFx('#9be7f2');
+    }
+    if (this.restStars.visible) this.restStars.rotation.y = elapsed * 4.5;
+
+    // Combat AI targeting based on Order (Attack / Guard / Follow)
+    let combatTarget = null;
+    if (!r.injured && !r.resting && hostiles.length > 0) {
+      const anchor = r.order === 'Guard' && nestWorldPos ? nestWorldPos : player.pos;
+      const detectRange = r.order === 'Attack' ? 54 : r.order === 'Guard' ? 28 : 16;
+      let bestDist = detectRange;
+      for (const h of hostiles) {
+        const d = Math.hypot(h.pos.x - anchor.x, h.pos.z - anchor.z);
+        if (d < bestDist) {
+          bestDist = d;
+          combatTarget = h;
+        }
+      }
+    }
 
     let isMoving = false;
     if (this.actionTimer > 0) {
       this.actionTimer = Math.max(0, this.actionTimer - dt);
       if (this.actionTimer === 0 && !r.resting) this.animState = 'idle';
-    } else if (r.resting) {
+    } else if (r.resting || r.injured) {
       this.animState = 'sleep';
+    } else if (combatTarget && defensesFx) {
+      const dx = combatTarget.pos.x - this.pos.x;
+      const dz = combatTarget.pos.z - this.pos.z;
+      const dist = Math.hypot(dx, dz);
+      const targetYaw = Math.atan2(dx, dz);
+      let diff = targetYaw - this.yaw;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      this.yaw += diff * Math.min(1, dt * 10);
+
+      if (dist > 6.5) {
+        isMoving = true;
+        this.animState = 'walk';
+        this.pos.x += (dx / dist) * DRAGON.sprintSpeed * dt;
+        this.pos.z += (dz / dist) * DRAGON.sprintSpeed * dt;
+      } else {
+        this.animState = 'idle';
+      }
+
+      if (dist < 11.5 && this.autoAttackCooldown <= 0) {
+        this.autoAttackCooldown = COMBAT.dragonAttackCooldown;
+        const stage = getGrowthStage(r.xp);
+        const dmg = Math.round(COMBAT.dragonBaseDamage * (stage.id === 'elder' ? 1.5 : stage.id === 'adult' ? 1.25 : 0.9));
+        const origin = this.pos.clone().add(new THREE.Vector3(0, 1.15, 0));
+        defensesFx.spawnCartoonBolt(origin, combatTarget, r.element || 'fire', dmg, r.element === 'frost' ? 2.5 : 0.6);
+        audio?.playDragonChirp(1.05);
+      }
     } else {
       const slotAngle = this.followIndex * 1.35 + 0.6;
       const ringR = r.order === 'Guard' ? 2.4 : 2.2 + (this.followIndex % 3) * 0.7;
@@ -515,7 +629,6 @@ export class DragonEntity {
         const spd = dist > 8.0 ? DRAGON.sprintSpeed : DRAGON.moveSpeed;
         this.pos.x += (dx / dist) * spd * dt;
         this.pos.z += (dz / dist) * spd * dt;
-
         const targetYaw = Math.atan2(dx, dz);
         let diff = targetYaw - this.yaw;
         while (diff > Math.PI) diff -= Math.PI * 2;
@@ -535,7 +648,6 @@ export class DragonEntity {
       }
     }
 
-    // Soft separation from other dragons so the brood never overlaps
     for (const other of allDragonEntities) {
       if (other === this || other.isMounted) continue;
       const dx = this.pos.x - other.pos.x;
@@ -580,9 +692,7 @@ export class DragonEntity {
       eyeScaleY = 0.15;
       if (this.blinkTimer <= 0) this.blinkTimer = 2.6 + Math.random() * 2.5;
     }
-    for (const eye of this.eyes) {
-      eye.scale.y = THREE.MathUtils.lerp(eye.scale.y, eyeScaleY, dt * 18);
-    }
+    for (const eye of this.eyes) eye.scale.y = THREE.MathUtils.lerp(eye.scale.y, eyeScaleY, dt * 18);
 
     let bodyY = 0.68 + Math.sin(elapsed * 2.6) * 0.03;
     let headPitch = Math.sin(elapsed * 1.9) * 0.06;

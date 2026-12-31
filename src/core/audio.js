@@ -13,6 +13,7 @@ export class AudioEngine {
     this.noteTimer = 0.8;
     this.birdTimer = 4.5;
     this.chordStep = 0;
+    this.raidMode = 'calm';
   }
 
   unlock() {
@@ -87,8 +88,16 @@ export class AudioEngine {
 
     this.noteTimer -= dt;
     if (this.noteTimer <= 0) {
-      this._playStorybookPluck();
-      this.noteTimer = 1.45 + Math.random() * 1.8;
+      if (this.raidMode === 'raid') {
+        this._playRaidBeat();
+        this.noteTimer = 0.42;
+      } else if (this.raidMode === 'warning') {
+        this._playRaidBeat(true);
+        this.noteTimer = 0.68;
+      } else {
+        this._playStorybookPluck();
+        this.noteTimer = 1.45 + Math.random() * 1.8;
+      }
     }
 
     this.birdTimer -= dt;
@@ -251,5 +260,40 @@ export class AudioEngine {
     if (!this.windGain || !this.ctx || isFlying) return;
     const target = 0.06 + rainLevel * 0.07 + waterfallProx * 0.12;
     this.windGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.28);
+  }
+
+  setRaidMode(mode) {
+    this.raidMode = mode || 'calm';
+  }
+
+  _playRaidBeat(soft = false) {
+    const raidNotes = [196.0, 246.94, 293.66, 261.63, 220.0, 293.66, 329.63, 293.66];
+    const freq = raidNotes[this.chordStep % raidNotes.length];
+    this.chordStep++;
+    const vol = soft ? 0.09 : 0.14;
+    this._tone(freq, freq * 0.99, 0.26, 'triangle', vol, 0);
+    if (this.chordStep % 2 === 1) {
+      this._tone(98, 62, 0.12, 'sine', soft ? 0.08 : 0.14, 0);
+    }
+  }
+
+  playRaidHorn() {
+    this._tone(196.0, 220.0, 0.55, 'sawtooth', 0.1, 0);
+    this._tone(293.66, 293.66, 0.72, 'triangle', 0.16, 0.18);
+  }
+
+  playCartoonBoing() {
+    this._tone(260, 540, 0.11, 'sine', 0.16, 0);
+    this._tone(480, 220, 0.14, 'triangle', 0.12, 0.07);
+  }
+
+  playAbilityCast() {
+    this._tone(392, 784, 0.16, 'triangle', 0.18, 0);
+    this._tone(587, 1046, 0.22, 'sine', 0.14, 0.06);
+  }
+
+  playVictoryFanfare() {
+    const notes = [392.0, 523.25, 659.25, 783.99, 1046.5];
+    notes.forEach((n, i) => this._tone(n, n * 1.01, 0.42, 'triangle', 0.2, i * 0.09));
   }
 }

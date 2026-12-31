@@ -1,10 +1,11 @@
-// @broodisle-phase4
+// @broodisle-phase5
 import * as THREE from 'three';
 import './ui/styles.css';
-import { GRAPHICS_PRESETS, LIMITS, NEST_BUILD_COST, PLAYER, WORLD } from './config.js';
+import { DEFENSE_COSTS, GRAPHICS_PRESETS, LIMITS, NEST_BUILD_COST, PLAYER, WORLD } from './config.js';
 import { createDragonRecordFromEgg, getGrowthStage, pickDragonName } from './data/dragons.js';
 import { RARE_MUTATIONS } from './data/genes.js';
 import { FLOATING_PLATFORMS, LANDMARKS, WEATHER_TYPES } from './data/landmarks.js';
+import { DIFFICULTIES, RAIDER_COVE_CAMP } from './data/raids.js';
 import { store } from './core/state.js';
 import { AudioEngine } from './core/audio.js';
 import { InputManager } from './core/input.js';
@@ -16,7 +17,9 @@ import { PlayerController } from './entities/player.js';
 import { EggEntity, isWildEggLocation } from './entities/egg.js';
 import { DragonEntity } from './entities/dragon.js';
 import { FlightController } from './entities/flight.js';
+import { DefenseAndFxManager } from './entities/raiders.js';
 import { breedDragons } from './systems/breeding.js';
+import { InvasionManager } from './systems/invasion.js';
 import { HudManager } from './ui/hud.js';
 
 const canvas = document.getElementById('game-canvas');
@@ -41,6 +44,8 @@ let village = null;
 let landmarksWorld = null;
 let player = null;
 let flightController = null;
+let defensesFx = null;
+let invasionManager = null;
 const eggEntities = new Map();
 const dragonEntities = new Map();
 let allColliders = [];
@@ -53,13 +58,28 @@ function getSelectedDragonEntity() {
 }
 
 function getWorldMeta() {
+  const activeEnt = flightController?.active ? flightController.dragon : getSelectedDragonEntity();
+  const hostiles = invasionManager ? invasionManager.getAllHostiles() : [];
   return {
     biomeId: currentBiomeId,
     moveMode: player ? player.getMovementMode() : 'Walking',
     playerX: player ? player.pos.x : 0,
     playerZ: player ? player.pos.z : 0,
-    playerYaw: player ? player.yaw : 0
+    playerYaw: player ? player.yaw : 0,
+    abilityCd: activeEnt ? activeEnt.abilityCooldown : 0,
+    raiderPositions: hostiles.map((h) => ({ x: h.pos.x, z: h.pos.z }))
   };
+}
+
+function renderAllHud() {
+  const s = store.get();
+  hud.render(
+    s,
+    flightController?.getHudState(),
+    environment ? environment.getNightFactor() : 0,
+    getWorldMeta(),
+    invasionManager ? invasionManager.getHudState(s) : null
+  );
 }
 
 function syncEggEntity(eggRecord, shadowsEnabled) {
@@ -86,6 +106,15 @@ function syncDragonEntity(dragonRecord, shadowsEnabled, idx) {
   return ent;
 }
 
+function refreshColliders() {
+  allColliders = [
+    ...(environment?.colliders || []),
+    ...(village?.colliders || []),
+    ...(landmarksWorld?.colliders || []),
+    ...(defensesFx?.colliders || [])
+  ];
+}
+
 function applyGraphicsAndBuildWorld(presetId) {
   const preset = GRAPHICS_PRESETS[presetId] || GRAPHICS_PRESETS.medium;
   const s = store.get();
@@ -99,6 +128,14 @@ function applyGraphicsAndBuildWorld(presetId) {
     if (flightController.active) flightController.dismount(audio);
     flightController.dispose();
     flightController = null;
+  }
+  if (invasionManager) {
+    invasionManager.dispose();
+    invasionManager = null;
+  }
+  if (defensesFx) {
+    defensesFx.dispose();
+    defensesFx = null;
   }
   if (terrain) {
     scene.remove(terrain.group);
@@ -123,20 +160,51 @@ function applyGraphicsAndBuildWorld(presetId) {
   environment = createEnvironment(scene, preset);
   village = createVillage(preset.shadowsEnabled, s.world.nests);
   landmarksWorld = createIslandLandmarks(preset);
+  defensesFx = new DefenseAndFxManager(scene, preset.shadowsEnabled);
+  defensesFx.syncDefenses(s.world.defenses);
+  invasionManager = new InvasionManager(scene, preset.shadowsEnabled);
   scene.add(terrain.group, environment.group, village.group, landmarksWorld.group);
 
-  allColliders = [...environment.colliders, ...village.colliders, ...landmarksWorld.colliders];
+  refreshColliders();
 
   player = new PlayerController(s.player.pos, s.player.yaw, preset.shadowsEnabled);
   player.carrying = Boolean(s.player.carryingEggId);
   scene.add(player.group);
 
-  for (const egg of s.eggs) {
-    syncEggEntity(egg, preset.shadowsEnabled);
-  }
+  for (const egg of s.eggs) syncEggEntity(egg, preset.shadowsEnabled);
   s.dragons.forEach((d, idx) => syncDragonEntity(d, preset.shadowsEnabled, idx));
 
   flightController = new FlightController(scene, preset.shadowsEnabled);
+}
+
+function handleRaiderDefeated(raider) {
+  const s = store.get();
+  s.stats.raidersRepelled = (s.stats.raidersRepelled || 0) + 1;
+  invasionManager.handleRaiderDefeated(raider, s, (savedEgg) => {
+    syncEggEntity(savedEgg, GRAPHICS_PRESETS[s.settings.graphics]?.shadowsEnabled);
+    hud.showToast(`Saved ${savedEgg.name}! Returned safely to its nest!`);
+  });
+}
+
+function handleCastAbility() {
+  audio.unlock();
+  const ent = flightController?.active ? flightController.dragon : getSelectedDragonEntity();
+  if (!ent) {
+    hud.showToast('Hatch a dragon first to cast elemental abilities!');
+    return;
+  }
+  const hostiles = invasionManager ? invasionManager.getAllHostiles() : [];
+  const res = ent.castAbility(hostiles, defensesFx, audio, Array.from(dragonEntities.values()), handleRaiderDefeated);
+  if (!res.ok) {
+    hud.showToast(res.reason);
+    return;
+  }
+  hud.showToast(
+    res.hits > 0
+      ? `${ent.record.name} used ${res.abilityName} — bonked ${res.hits} raider(s)!`
+      : `${ent.record.name} unleashed ${res.abilityName}!`
+  );
+  renderAllHud();
 }
 
 function handleHatch(eggRecord) {
@@ -147,13 +215,15 @@ function handleHatch(eggRecord) {
   s.stats.eggsHatched += 1;
   s.tutorialStep = Math.max(s.tutorialStep, 3);
 
-  const eggEnt = eggEntities.get(eggRecord.id);
-  eggEnt?.triggerHatchBurst();
+  eggEntities.get(eggRecord.id)?.triggerHatchBurst();
   audio.playHatchFanfare();
 
   const existingNames = new Set(s.dragons.map((d) => d.name));
   const newName = pickDragonName(eggRecord.element, existingNames, s.dragons.length);
   const newDragon = createDragonRecordFromEgg(eggRecord, newName);
+  newDragon.hp = 100;
+  newDragon.maxHp = 100;
+  newDragon.injured = false;
   const nestPos = village.getNestWorldPos(eggRecord.nestId || 'nest_hearth');
   newDragon.pos = { x: nestPos.x - 0.3, z: nestPos.z + 1.35 };
 
@@ -167,7 +237,7 @@ function handleHatch(eggRecord) {
   const mutNote = newDragon.genes.mutation ? ` with rare ${RARE_MUTATIONS[newDragon.genes.mutation].name}!` : '!';
   store.save();
   hud.showToast(`${newDragon.name} hatched${mutNote}`);
-  hud.render(s, flightController?.getHudState(), environment.getNightFactor(), getWorldMeta());
+  renderAllHud();
 }
 
 function handleWarmEgg(eggId, useEmber) {
@@ -190,7 +260,7 @@ function handleWarmEgg(eggId, useEmber) {
 
   audio.playEggWobble();
   if (egg.progress >= 1) handleHatch(egg);
-  else hud.render(s, flightController?.getHudState(), environment.getNightFactor(), getWorldMeta());
+  else renderAllHud();
 }
 
 function handleDragonAction(action) {
@@ -220,6 +290,10 @@ function handleDragonAction(action) {
         : `${dragon.name} practiced swooping (+45 XP)!`
     );
   } else if (action === 'toggleSleep') {
+    if (dragon.injured) {
+      hud.showToast(`${dragon.name} is still recovering—feed a Sunberry or let it rest!`);
+      return;
+    }
     if (dragon.resting) {
       dragon.resting = false;
       dragonEnt.animState = 'idle';
@@ -234,7 +308,7 @@ function handleDragonAction(action) {
   s.stats.dragonCares += 1;
   if (s.tutorialStep === 3) s.tutorialStep = 4;
   store.save();
-  hud.render(s, flightController?.getHudState(), environment.getNightFactor(), getWorldMeta());
+  renderAllHud();
 }
 
 function handleToggleMount() {
@@ -247,7 +321,7 @@ function handleToggleMount() {
     camera.fov = 56;
     camera.updateProjectionMatrix();
     hud.showToast('Landed safely on Broodisle!');
-    hud.render(s, null, environment.getNightFactor(), getWorldMeta());
+    renderAllHud();
     return;
   }
 
@@ -255,6 +329,10 @@ function handleToggleMount() {
   const dragonEnt = getSelectedDragonEntity();
   if (!dragon || !dragonEnt) {
     hud.showToast('Hatch and raise a dragon first!');
+    return;
+  }
+  if (dragon.injured) {
+    hud.showToast(`${dragon.name} is resting to recover right now.`);
     return;
   }
   if (player.carrying) {
@@ -267,8 +345,8 @@ function handleToggleMount() {
   }
 
   flightController.mount(player, dragonEnt, camera, audio);
-  hud.showToast(`Soaring with ${dragon.name}! Space to climb, Shift to boost, C to dive.`);
-  hud.render(s, flightController.getHudState(), environment.getNightFactor(), getWorldMeta());
+  hud.showToast(`Soaring with ${dragon.name}! Space climb, Shift boost, X ability, R land.`);
+  renderAllHud();
 }
 
 function handleBreedPair(parentAId, parentBId, nestId) {
@@ -294,7 +372,7 @@ function handleBreedPair(parentAId, parentBId, nestId) {
   store.save();
   hud.toggleSanctuary(false);
   hud.showToast(`${pA.name} & ${pB.name} laid a ${res.egg.name}!`);
-  hud.render(s, flightController?.getHudState(), environment.getNightFactor(), getWorldMeta());
+  renderAllHud();
 }
 
 function handleBuildNest(kind) {
@@ -314,11 +392,7 @@ function handleBuildNest(kind) {
   store.consumeItem('driftwood', NEST_BUILD_COST.driftwood);
   store.consumeItem('meadow_stone', NEST_BUILD_COST.meadow_stone);
 
-  const extraSpots = [
-    { x: 9.2, z: 3.4 },
-    { x: 11.4, z: -13.2 },
-    { x: -1.8, z: 10.6 }
-  ];
+  const extraSpots = [{ x: 9.2, z: 3.4 }, { x: 11.4, z: -13.2 }, { x: -1.8, z: 10.6 }];
   const idx = Math.max(0, s.world.nests.length - 3);
   const spot = extraSpots[idx] || { x: player.pos.x + 2.5, z: player.pos.z + 2.5 };
 
@@ -334,7 +408,89 @@ function handleBuildNest(kind) {
   audio.playEggPlace();
   store.save();
   hud.showToast(`Built ${newNest.name}!`);
-  hud.render(s, flightController?.getHudState(), environment.getNightFactor(), getWorldMeta());
+  renderAllHud();
+}
+
+function handleBuildDefense(kind) {
+  const s = store.get();
+  const def = s.world.defenses;
+  const cost = DEFENSE_COSTS[kind];
+  if (!cost) return;
+
+  if (store.getItemCount('driftwood') < cost.driftwood || store.getItemCount('meadow_stone') < cost.meadow_stone) {
+    hud.showToast(`Need ${cost.driftwood} Driftwood & ${cost.meadow_stone} Meadow Stone.`);
+    return;
+  }
+
+  if (kind === 'tower') {
+    if (def.towers.length >= LIMITS.maxTowers) {
+      hud.showToast(`Maximum of ${LIMITS.maxTowers} towers built.`);
+      return;
+    }
+    const pads = [
+      { x: 11.5, z: 11.5 },
+      { x: -11.5, z: -9.5 },
+      { x: 14.2, z: -2.0 },
+      { x: -10.8, z: 19.2 },
+      { x: 3.2, z: -16.5 },
+      { x: 19.5, z: 8.5 }
+    ];
+    const spot = pads[def.towers.length] || { x: player.pos.x + 2.5, z: player.pos.z };
+    store.consumeItem('driftwood', cost.driftwood);
+    store.consumeItem('meadow_stone', cost.meadow_stone);
+    def.towers.push({ id: `tower_${Date.now().toString(36)}`, x: spot.x, z: spot.z });
+    defensesFx.syncDefenses(def);
+    refreshColliders();
+    audio.playEggPlace();
+    hud.showToast('Built a Sunstone Defense Tower!');
+  } else if (kind === 'wall') {
+    if (def.walls.length >= LIMITS.maxWalls) {
+      hud.showToast(`Maximum of ${LIMITS.maxWalls} wall sections built.`);
+      return;
+    }
+    const angle = (def.walls.length / LIMITS.maxWalls) * Math.PI * 2 + 0.35;
+    const r = 13.8;
+    const wx = Math.cos(angle) * r;
+    const wz = Math.sin(angle) * r;
+    store.consumeItem('driftwood', cost.driftwood);
+    store.consumeItem('meadow_stone', cost.meadow_stone);
+    def.walls.push({ id: `wall_${Date.now().toString(36)}`, x: wx, z: wz, rotY: -angle + Math.PI / 2 });
+    defensesFx.syncDefenses(def);
+    refreshColliders();
+    audio.playEggPlace();
+    hud.showToast('Built a Meadow Palisade Wall!');
+  } else if (kind === 'repair') {
+    if (def.villageHp >= def.villageMaxHp) return;
+    store.consumeItem('driftwood', cost.driftwood);
+    store.consumeItem('meadow_stone', cost.meadow_stone);
+    def.villageHp = Math.min(def.villageMaxHp || 100, def.villageHp + 35);
+    audio.playPickup();
+    hud.showToast(`Rebuilt village defenses! Integrity now ${Math.round(def.villageHp)}%.`);
+  }
+
+  store.save();
+  renderAllHud();
+}
+
+function reclaimStolenEggs() {
+  const s = store.get();
+  const stolenIds = [...(s.world.raid.stolenEggIds || [])];
+  if (!stolenIds.length) return;
+  const preset = GRAPHICS_PRESETS[s.settings.graphics] || GRAPHICS_PRESETS.medium;
+  for (const eid of stolenIds) {
+    const egg = s.eggs.find((e) => e.id === eid);
+    if (egg && !egg.hatched) {
+      egg.location = 'nest';
+      egg.nestId = egg.previousNestId || 'nest_hearth';
+      syncEggEntity(egg, preset.shadowsEnabled);
+    }
+  }
+  s.world.raid.stolenEggIds = [];
+  defensesFx.setCoveEggVisible(false);
+  audio.playVictoryFanfare();
+  store.save();
+  hud.showToast('🎉 Reclaimed your stolen egg(s) and returned them safely to the nest!');
+  renderAllHud();
 }
 
 function handleFastTravel(landmarkId) {
@@ -351,27 +507,19 @@ function handleFastTravel(landmarkId) {
   let tx = lm.x;
   let tz = lm.z;
   let ty = null;
-  if (lm.id === 'home_village') {
-    tx = 0.4;
-    tz = 5.5;
-  } else if (lm.id === 'sky_isles') {
+  if (lm.id === 'home_village') { tx = 0.4; tz = 5.5; }
+  else if (lm.id === 'sky_isles') {
     const plat = FLOATING_PLATFORMS[0];
     tx = plat.x - 2.2;
     tz = plat.z + 2.2;
     ty = plat.y + 0.3;
-  } else if (lm.id === 'ember_volcano') {
-    tx = 68;
-    tz = -61; // Safe crater rim overlook
-  } else if (lm.id === 'cascade_waterfalls') {
-    tx = -60;
-    tz = 26;
-  }
+  } else if (lm.id === 'ember_volcano') { tx = 68; tz = -61; }
+  else if (lm.id === 'cascade_waterfalls') { tx = -60; tz = 26; }
 
   player.setPosition(tx, tz, Math.PI, ty);
-  // Bring following dragons nearby
   let idx = 0;
   for (const dEnt of dragonEntities.values()) {
-    if (dEnt.record.order === 'Follow') {
+    if (dEnt.record.order === 'Follow' && !dEnt.record.injured) {
       const dx = tx + Math.cos(idx * 1.4) * 2.5;
       const dz = tz + Math.sin(idx * 1.4) * 2.5;
       const dy = ty !== null ? ty : Math.max(WORLD.waterLevel + 0.1, getTerrainHeight(dx, dz));
@@ -383,7 +531,7 @@ function handleFastTravel(landmarkId) {
   audio.playDiscovery();
   hud.toggleMap(false);
   hud.showToast(`Traveled to ${lm.icon} ${lm.name}`);
-  hud.render(s, null, environment.getNightFactor(), getWorldMeta());
+  renderAllHud();
 }
 
 function checkLandmarkDiscoveries() {
@@ -409,7 +557,18 @@ function findNearestContextAction() {
   const s = store.get();
   const pPos = player.pos;
 
-  // 1. Pick up any wild egg across all 7 island biomes
+  // 0. Reclaim stolen eggs at southwest Raider Cove Raft
+  if ((s.world.raid.stolenEggIds || []).length > 0) {
+    const coveDist = Math.hypot(pPos.x - RAIDER_COVE_CAMP.x, pPos.z - RAIDER_COVE_CAMP.z);
+    if (coveDist < 6.5) {
+      return {
+        label: 'Reclaim Stolen Egg(s)',
+        run: () => reclaimStolenEggs()
+      };
+    }
+  }
+
+  // 1. Pick up any wild egg
   if (!player.carrying) {
     for (const egg of s.eggs) {
       if (egg.hatched || !isWildEggLocation(egg.location)) continue;
@@ -424,9 +583,9 @@ function findNearestContextAction() {
             village.setBeaconVisible(egg.id, false);
             s.tutorialStep = Math.max(s.tutorialStep, 1);
             audio.playPickup();
-            hud.showToast(`Found ${egg.name}! Carry it back to a Nest (or use Map Fast Travel to Home Village).`);
+            hud.showToast(`Found ${egg.name}! Bring it to a Nest.`);
             store.save();
-            hud.render(s, null, environment.getNightFactor(), getWorldMeta());
+            renderAllHud();
           }
         };
       }
@@ -453,7 +612,7 @@ function findNearestContextAction() {
             audio.playEggPlace();
             hud.showToast(`Placed in ${nest.name}!`);
             store.save();
-            hud.render(s, null, environment.getNightFactor(), getWorldMeta());
+            renderAllHud();
           }
         };
       }
@@ -496,10 +655,10 @@ function findNearestContextAction() {
   if (nearestDragon) {
     const st = getGrowthStage(nearestDragon.record.xp);
     return {
-      label: st.canRide ? `Ride ${nearestDragon.record.name}` : `Pet ${nearestDragon.record.name}`,
+      label: st.canRide && !nearestDragon.record.injured ? `Ride ${nearestDragon.record.name}` : `Pet ${nearestDragon.record.name}`,
       run: () => {
         s.selectedDragonId = nearestDragon.record.id;
-        if (st.canRide) handleToggleMount();
+        if (st.canRide && !nearestDragon.record.injured) handleToggleMount();
         else handleDragonAction('pet');
       }
     };
@@ -525,7 +684,7 @@ function findNearestContextAction() {
           if (closestNode.itemId === 'sunberry') s.stats.berriesPicked += closestNode.qty;
           audio.playPickup();
           hud.showToast(`Gathered +${closestNode.qty} ${closestNode.itemId.replace('_', ' ')}!`);
-          hud.render(s, null, environment.getNightFactor(), getWorldMeta());
+          renderAllHud();
         }
       }
     };
@@ -542,7 +701,7 @@ const hud = new HudManager(uiRoot, {
     s.settings.muted = !s.settings.muted;
     audio.setMuted(s.settings.muted);
     store.save();
-    hud.render(s, flightController?.getHudState(), environment.getNightFactor(), getWorldMeta());
+    renderAllHud();
   },
   onCycleWeather: () => {
     const s = store.get();
@@ -553,7 +712,7 @@ const hud = new HudManager(uiRoot, {
     s.world.weather = next.id;
     s.world.weatherTimer = 110;
     hud.showToast(`Weather shifted to ${next.icon} ${next.name}`);
-    hud.render(s, flightController?.getHudState(), environment.getNightFactor(), getWorldMeta());
+    renderAllHud();
   },
   onToggleDayNight: () => {
     const s = store.get();
@@ -562,7 +721,7 @@ const hud = new HudManager(uiRoot, {
     const isNight = environment.getNightFactor() > 0.35;
     s.world.timeOfDay = isNight ? 0.34 : 0.88;
     hud.showToast(isNight ? 'Golden morning returns!' : 'Starlight falls — watch the fireflies glow!');
-    hud.render(s, flightController?.getHudState(), isNight ? 0 : 1, getWorldMeta());
+    renderAllHud();
   },
   onChangeGraphics: (presetId) => {
     audio.unlock();
@@ -570,7 +729,17 @@ const hud = new HudManager(uiRoot, {
     applyGraphicsAndBuildWorld(presetId);
     store.save();
     hud.showToast(`Graphics set to ${GRAPHICS_PRESETS[presetId].label}`);
-    hud.render(store.get(), null, environment.getNightFactor(), getWorldMeta());
+    renderAllHud();
+  },
+  onChangeDifficulty: (diffId) => {
+    const s = store.get();
+    if (!DIFFICULTIES[diffId]) return;
+    audio.unlock();
+    audio.playUiClick();
+    s.settings.difficulty = diffId;
+    store.save();
+    hud.showToast(`Raid difficulty set to ${DIFFICULTIES[diffId].name}`);
+    renderAllHud();
   },
   onSaveNow: () => {
     const s = store.get();
@@ -582,14 +751,16 @@ const hud = new HudManager(uiRoot, {
   },
   onResetSave: () => {
     const fresh = store.reset();
+    audio.setRaidMode('calm');
     applyGraphicsAndBuildWorld(fresh.settings.graphics);
     village.resetNodes();
     hud.showToast('Started a fresh island adventure!');
-    hud.render(fresh, null, environment.getNightFactor(), getWorldMeta());
+    renderAllHud();
   },
   onJoystick: (x, z) => input.setJoystick(x, z),
   onJump: () => input.triggerJump(),
   onInteract: () => input.triggerInteract(),
+  onCastAbility: () => handleCastAbility(),
   onToggleMount: () => handleToggleMount(),
   onFlightAscend: (v) => input.setFlightAscend(v),
   onFlightDescend: (v) => input.setFlightDescend(v),
@@ -606,17 +777,18 @@ const hud = new HudManager(uiRoot, {
     const s = store.get();
     s.selectedDragonId = dragonId;
     audio.playUiClick();
-    hud.render(s, flightController?.getHudState(), environment.getNightFactor(), getWorldMeta());
+    renderAllHud();
   },
   onToggleOrder: () => {
     const s = store.get();
     const d = store.getActiveDragon();
     if (!d) return;
-    d.order = d.order === 'Follow' ? 'Guard' : 'Follow';
+    const cycle = ['Follow', 'Guard', 'Attack'];
+    d.order = cycle[(cycle.indexOf(d.order) + 1) % cycle.length];
     audio.playUiClick();
-    hud.showToast(`${d.name} will now ${d.order === 'Follow' ? 'follow you' : 'guard the nest'}.`);
+    hud.showToast(`${d.name} order set to ${d.order}!`);
     store.save();
-    hud.render(s, flightController?.getHudState(), environment.getNightFactor(), getWorldMeta());
+    renderAllHud();
   },
   onBreedPair: (a, b, nestId) => {
     audio.unlock();
@@ -626,13 +798,21 @@ const hud = new HudManager(uiRoot, {
     audio.unlock();
     handleBuildNest(kind);
   },
+  onBuildDefense: (kind) => {
+    audio.unlock();
+    handleBuildDefense(kind);
+  },
+  onTriggerRaidNow: () => {
+    audio.unlock();
+    hud.toggleDefense(false);
+    invasionManager.startWarning(store.get(), audio, (m) => hud.showToast(m));
+    renderAllHud();
+  },
   onFastTravel: (lmId) => {
     audio.unlock();
     handleFastTravel(lmId);
   },
-  onRequestRender: () => {
-    hud.render(store.get(), flightController?.getHudState(), environment.getNightFactor(), getWorldMeta());
-  }
+  onRequestRender: () => renderAllHud()
 });
 
 window.addEventListener('keydown', (e) => {
@@ -647,10 +827,15 @@ window.addEventListener('keydown', (e) => {
     audio.playUiClick();
     hud.toggleMap(!hud.mapOpen);
   }
+  if (e.code === 'KeyV') {
+    audio.unlock();
+    audio.playUiClick();
+    hud.toggleDefense(!hud.defenseOpen);
+  }
 });
 
 applyGraphicsAndBuildWorld(state.settings.graphics);
-hud.render(state, null, 0, getWorldMeta());
+renderAllHud();
 
 window.addEventListener('resize', () => {
   const preset = GRAPHICS_PRESETS[store.get().settings.graphics] || GRAPHICS_PRESETS.medium;
@@ -680,7 +865,6 @@ function animate(now) {
     s.world.day += 1;
   }
 
-  // Gentle weather progression
   s.world.weatherTimer = (s.world.weatherTimer || 95) - dt;
   if (s.world.weatherTimer <= 0) {
     s.world.weatherTimer = 85 + Math.random() * 70;
@@ -689,11 +873,12 @@ function animate(now) {
   }
 
   if (frameInput.mountToggle) handleToggleMount();
+  if (frameInput.ability) handleCastAbility();
 
   if (flightController?.active) {
     flightController.update(dt, elapsed, frameInput, camera, audio, () => {
       hud.showToast('Golden Sky Ring! Stamina refilled & +15 XP!');
-      hud.render(s, flightController.getHudState(), environment.getNightFactor(), getWorldMeta());
+      renderAllHud();
     });
   } else {
     player.update(dt, elapsed, frameInput, allColliders, camera, audio);
@@ -709,10 +894,40 @@ function animate(now) {
   village.update(elapsed, dt, nightFactor);
   player.setNightLantern(nightFactor);
 
-  // Subtle waterfall & rain ambience modulation
   const waterfallDist = Math.hypot(player.pos.x + 74, player.pos.z - 24);
   const wfProx = Math.max(0, 1 - waterfallDist / 34);
   audio.setWeatherAmbience(s.world.weather === 'drizzle' ? 1 : 0, wfProx, flightController?.active);
+
+  // Update raids, Raider Cove guards, Sunstone Towers & cartoon projectiles
+  const hostiles = invasionManager.getAllHostiles();
+  invasionManager.update(dt, elapsed, s, camera, village, dragonEntities, defensesFx, audio, {
+    onToast: (msg) => hud.showToast(msg),
+    onEggGrabbed: (egg) => {
+      syncEggEntity(egg, GRAPHICS_PRESETS[s.settings.graphics]?.shadowsEnabled);
+      hud.showToast(`⚠️ A raider snatched ${egg.name}! Bonk them before they reach the sea!`);
+    },
+    onEggStolenToCove: (egg) => {
+      syncEggEntity(egg, GRAPHICS_PRESETS[s.settings.graphics]?.shadowsEnabled);
+      hud.showToast(`🏴‍☠️ ${egg.name} was taken to southwest Raider Cove Raft! Launch a recovery raid!`);
+      store.save();
+    },
+    onDragonResting: (dRec) => {
+      hud.showToast(`💤 ${dRec.name} got bonked and curled up to rest & recover.`);
+    },
+    onRaidVictory: () => {
+      store.addItem('driftwood', 2);
+      store.addItem('meadow_stone', 2);
+      store.addItem('warm_ember', 1);
+      store.save();
+      hud.showToast('🎉 Raid repelled! Earned +2 Driftwood, +2 Stone & +1 Hearth Ember!');
+      renderAllHud();
+    },
+    onCoveCleared: () => {
+      reclaimStolenEggs();
+    }
+  });
+
+  defensesFx.update(dt, elapsed, hostiles, s.world.defenses, audio, handleRaiderDefeated);
 
   for (const eggEnt of eggEntities.values()) {
     eggEnt.update(dt, elapsed, player, s.world.nests, (id) => village.getNestWorldPos(id), nightFactor, audio, handleHatch);
@@ -720,7 +935,7 @@ function animate(now) {
 
   const allDragonEnts = Array.from(dragonEntities.values());
   for (const dEnt of allDragonEnts) {
-    dEnt.update(dt, elapsed, player, village.nestWorldPos, allColliders, allDragonEnts);
+    dEnt.update(dt, elapsed, player, village.nestWorldPos, allColliders, allDragonEnts, hostiles, defensesFx, audio, handleRaiderDefeated);
   }
 
   currentContextAction = findNearestContextAction();
@@ -732,7 +947,7 @@ function animate(now) {
   hudRefreshTimer += dt;
   if (hudRefreshTimer >= 0.35) {
     hudRefreshTimer = 0;
-    hud.render(s, flightController?.getHudState(), nightFactor, getWorldMeta());
+    renderAllHud();
   }
 
   autosaveTimer -= dt;

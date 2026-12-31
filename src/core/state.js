@@ -1,4 +1,4 @@
-// @broodisle-phase4
+// @broodisle-phase5
 import { SAVE_KEY, SAVE_VERSION, WORLD } from '../config.js';
 import { POND_EGG_TEMPLATE, STARTER_EGG_TEMPLATE } from '../data/dragons.js';
 import { BIOME_EGG_TEMPLATES } from '../data/landmarks.js';
@@ -38,6 +38,18 @@ export function createInitialState() {
       nestEmbersUsed: 0,
       nests: createDefaultNests(),
       discoveredLandmarks: ['home_village'],
+      defenses: {
+        villageHp: 100,
+        villageMaxHp: 100,
+        towers: [],
+        walls: []
+      },
+      raid: {
+        waveNumber: 0,
+        nextRaidDay: 2,
+        raidsRepelled: 0,
+        stolenEggIds: []
+      },
       pondEggMigrated: true,
       biomeEggsMigrated: true
     },
@@ -49,8 +61,8 @@ export function createInitialState() {
         sunberry: 3,
         honey_apple: 1,
         warm_ember: 2,
-        driftwood: 2,
-        meadow_stone: 2
+        driftwood: 4,
+        meadow_stone: 4
       }
     },
     eggs: [
@@ -65,7 +77,8 @@ export function createInitialState() {
       berriesPicked: 0,
       eggsHatched: 0,
       dragonCares: 0,
-      dragonsBred: 0
+      dragonsBred: 0,
+      raidersRepelled: 0
     }
   };
 }
@@ -89,7 +102,12 @@ class StateStore {
         ...base,
         ...parsed,
         settings: { ...base.settings, ...(parsed.settings || {}) },
-        world: { ...base.world, ...(parsed.world || {}) },
+        world: {
+          ...base.world,
+          ...(parsed.world || {}),
+          defenses: { ...base.world.defenses, ...(parsed.world?.defenses || {}) },
+          raid: { ...base.world.raid, ...(parsed.world?.raid || {}) }
+        },
         player: {
           ...base.player,
           ...(parsed.player || {}),
@@ -111,10 +129,18 @@ class StateStore {
       }
       if (!merged.world.weather) merged.world.weather = 'clear';
       if (typeof merged.world.weatherTimer !== 'number') merged.world.weatherTimer = 95;
+      if (!Array.isArray(merged.world.defenses.towers)) merged.world.defenses.towers = [];
+      if (!Array.isArray(merged.world.defenses.walls)) merged.world.defenses.walls = [];
+      if (!Array.isArray(merged.world.raid.stolenEggIds)) merged.world.raid.stolenEggIds = [];
 
       if (!Array.isArray(merged.eggs)) merged.eggs = [];
       for (const egg of merged.eggs) {
         if (egg.location === 'nest' && !egg.nestId) egg.nestId = 'nest_hearth';
+        // Recover any egg stuck mid-raider-carry on reload
+        if (egg.location === 'raider_carried') {
+          egg.location = 'nest';
+          egg.nestId = egg.previousNestId || 'nest_hearth';
+        }
       }
 
       if (!merged.world.pondEggMigrated) {
@@ -124,7 +150,6 @@ class StateStore {
         merged.world.pondEggMigrated = true;
       }
 
-      // Safe Phase 4 migration: seed the 5 new island biome eggs without touching existing eggs
       if (!merged.world.biomeEggsMigrated) {
         for (const tpl of BIOME_EGG_TEMPLATES) {
           if (!merged.eggs.some((e) => e.id === tpl.id)) {
@@ -139,6 +164,9 @@ class StateStore {
         if (!Array.isArray(d.parents)) d.parents = [];
         if (typeof d.generation !== 'number') d.generation = 1;
         if (typeof d.breedCooldown !== 'number') d.breedCooldown = 0;
+        if (typeof d.hp !== 'number') d.hp = 100;
+        if (typeof d.maxHp !== 'number') d.maxHp = 100;
+        if (typeof d.injured !== 'boolean') d.injured = false;
       }
 
       return merged;
