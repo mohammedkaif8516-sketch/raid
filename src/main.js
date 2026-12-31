@@ -1069,13 +1069,19 @@ window.addEventListener('keydown', (e) => {
 applyGraphicsAndBuildWorld(state.settings.graphics);
 renderAllHud();
 
-window.addEventListener('resize', () => {
+function handleViewportResize() {
   const preset = GRAPHICS_PRESETS[store.get().settings.graphics] || GRAPHICS_PRESETS.medium;
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, preset.pixelRatioCap));
   renderer.setSize(window.innerWidth, window.innerHeight);
-});
+  hud.updateMobileGate();
+}
+
+window.addEventListener('resize', handleViewportResize);
+window.addEventListener('orientationchange', () => setTimeout(handleViewportResize, 120));
+document.addEventListener('fullscreenchange', () => setTimeout(handleViewportResize, 80));
+document.addEventListener('webkitfullscreenchange', () => setTimeout(handleViewportResize, 80));
 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {

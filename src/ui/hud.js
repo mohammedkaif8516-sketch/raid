@@ -52,6 +52,8 @@ export class HudManager {
       typeof window !== 'undefined' && (window.innerWidth < 760 || window.innerHeight < 500);
     this.showFps = false;
     this.resetArmed = false;
+    this.mobileGateActive = false;
+    this.mobileGateDismissedFs = false;
     this.mapBaseCanvas = null;
 
     // Smart render fingerprints to prevent innerHTML clobbering during clicks & selects
@@ -257,6 +259,22 @@ export class HudManager {
           <button class="action-btn" id="btn-close-settings" style="width:100%;">Close (Esc)</button>
         </div>
       </div>
+
+      <div class="mobile-gate hidden" id="mobile-gate-overlay">
+        <div class="mobile-gate-card">
+          <div class="rotate-ring" aria-hidden="true">↻</div>
+          <h3 class="mobile-gate-title" id="mobile-gate-title">Play in Landscape &amp; Fullscreen</h3>
+          <p class="mobile-gate-desc" id="mobile-gate-desc">
+            Rotate your device sideways and tap below to lock landscape fullscreen for the best Broodisle experience.
+          </p>
+          <button class="action-btn primary" id="btn-enter-landscape-fs" style="width:100%; min-height:44px;">
+            ⛶ Enter Landscape Fullscreen
+          </button>
+          <button class="mobile-gate-skip hidden" id="btn-skip-fs">
+            Continue in landscape without fullscreen
+          </button>
+        </div>
+      </div>
     `;
 
     this.elDay = this.root.querySelector('#hud-day');
@@ -290,6 +308,11 @@ export class HudManager {
     this.elTouchLayer = this.root.querySelector('#touch-layer');
     this.elToggleTouch = this.root.querySelector('#btn-toggle-touch');
     this.elToggleFps = this.root.querySelector('#btn-toggle-fps');
+    this.elMobileGate = this.root.querySelector('#mobile-gate-overlay');
+    this.elMobileGateTitle = this.root.querySelector('#mobile-gate-title');
+    this.elMobileGateDesc = this.root.querySelector('#mobile-gate-desc');
+    this.elMobileGateBtn = this.root.querySelector('#btn-enter-landscape-fs');
+    this.elMobileGateSkip = this.root.querySelector('#btn-skip-fs');
     this.elToggleArrowAlt = this.root.querySelector('#btn-toggle-arrow-alt');
     this.elResetBtn = this.root.querySelector('#btn-reset-save');
     this.elFlightHud = this.root.querySelector('#flight-hud');
@@ -396,6 +419,31 @@ export class HudManager {
       this.cb.onUnstuckToVillage?.();
     });
 
+    this.elMobileGateBtn?.addEventListener('click', async () => {
+      const el = document.documentElement;
+      const reqFs = el.requestFullscreen || el.webkitRequestFullscreen;
+      if (reqFs) {
+        try {
+          await reqFs.call(el);
+        } catch {
+          // Browser blocked or unsupported; continue to orientation attempt
+        }
+      }
+      try {
+        await screen.orientation?.lock?.('landscape');
+      } catch {
+        // iOS Safari and some browsers require manual rotation
+      }
+      this.updateMobileGate();
+    });
+
+    this.elMobileGateSkip?.addEventListener('click', () => {
+      this.mobileGateDismissedFs = true;
+      this.updateMobileGate();
+    });
+
+    this.updateMobileGate();
+
     this.root.querySelector('#btn-save-now').addEventListener('click', () => this.cb.onSaveNow());
     this.elResetBtn.addEventListener('click', () => {
       if (!this.resetArmed) {
@@ -464,8 +512,48 @@ export class HudManager {
     this._lastLandmarkKey = '';
   }
 
+  updateMobileGate() {
+    if (!this.elMobileGate) return false;
+    const isMobileTouch = this.cb.isTouchDevice && Math.min(window.innerWidth, window.innerHeight) < 900;
+    if (!isMobileTouch) {
+      this.mobileGateActive = false;
+      this.elMobileGate.classList.add('hidden');
+      return false;
+    }
+
+    const isPortrait = window.innerHeight > window.innerWidth;
+    const supportsFs = Boolean(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen);
+    const inFullscreen = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+
+    if (isPortrait) {
+      this.mobileGateActive = true;
+      this.elMobileGateTitle.textContent = 'Rotate to Landscape';
+      this.elMobileGateDesc.textContent =
+        'Broodisle is designed for horizontal play. Rotate your phone sideways or tap below to lock landscape fullscreen.';
+      this.elMobileGateBtn.textContent = '⛶ Lock Landscape Fullscreen';
+      this.elMobileGateSkip.classList.add('hidden');
+      this.elMobileGate.classList.remove('hidden');
+      return true;
+    }
+
+    if (supportsFs && !inFullscreen && !this.mobileGateDismissedFs) {
+      this.mobileGateActive = true;
+      this.elMobileGateTitle.textContent = 'Enter Fullscreen Mode';
+      this.elMobileGateDesc.textContent =
+        'Tap below to hide the browser bar and play Broodisle in full landscape view.';
+      this.elMobileGateBtn.textContent = '⛶ Enter Fullscreen';
+      this.elMobileGateSkip.classList.remove('hidden');
+      this.elMobileGate.classList.remove('hidden');
+      return true;
+    }
+
+    this.mobileGateActive = false;
+    this.elMobileGate.classList.add('hidden');
+    return false;
+  }
+
   isAnyModalOpen() {
-    return this.settingsOpen || this.sanctuaryOpen || this.mapOpen || this.defenseOpen;
+    return this.mobileGateActive || this.settingsOpen || this.sanctuaryOpen || this.mapOpen || this.defenseOpen;
   }
 
   closeAllModals() {
