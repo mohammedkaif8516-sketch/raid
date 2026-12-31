@@ -1548,7 +1548,7 @@ export class HudManager {
 
       const occupiedNests = new Set(state.eggs.filter((e) => !e.hatched && e.location === 'nest').map((e) => e.nestId));
       const freeNest = state.world.nests.find((n) => !occupiedNests.has(n.id));
-      const atDragonCap = dragons.length + state.eggs.filter((e) => !e.hatched).length >= LIMITS.maxDragons;
+      const atDragonCap = dragons.length + state.eggs.filter((e) => !e.hatched && (e.location === 'nest' || e.location === 'carried')).length >= LIMITS.maxDragons;
 
       const makeOptions = (selectedId) =>
         dragons
