@@ -4,6 +4,7 @@ import { POND_EGG_TEMPLATE, STARTER_EGG_TEMPLATE } from '../data/dragons.js';
 import { BIOME_EGG_TEMPLATES } from '../data/landmarks.js';
 import { seedPhase7BiomeEggs } from '../systems/wildEggs.js';
 import { CAVE_NEST_WORLD } from '../world/starlightCave.js';
+import { ensureStoryState } from '../systems/progression.js';
 
 function clone(obj) {
   return JSON.parse(JSON.stringify(obj));
@@ -200,8 +201,10 @@ class StateStore {
         if (typeof d.hp !== 'number') d.hp = 100;
         if (typeof d.maxHp !== 'number') d.maxHp = 100;
         if (typeof d.injured !== 'boolean') d.injured = false;
+        if (!d.accessory) d.accessory = 'none';
       }
 
+      ensureStoryState(merged);
       return merged;
     } catch {
       return createInitialState();

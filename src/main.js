@@ -16,6 +16,9 @@ import { CATALYST_IDS, ITEMS, TREAT_PRIORITY } from './data/items.js';
 import { createIslandLandmarks } from './world/landmarks.js';
 import { createWorldInteractables } from './world/worldInteractables.js';
 import { maybeSpawnDailyWildEgg, spawnCaveSanctuaryEgg } from './systems/wildEggs.js';
+import { DRAGON_ACCESSORIES, ELEMENTAL_BEACONS, TRADING_OFFERS, VILLAGE_UPGRADES } from './data/quests.js';
+import { ensureStoryState, evaluateProgression, hasUpgrade } from './systems/progression.js';
+import { createStoryWorld } from './world/storyWorld.js';
 import { PlayerController } from './entities/player.js';
 import { EggEntity, isWildEggLocation } from './entities/egg.js';
 import { DragonEntity } from './entities/dragon.js';
@@ -47,6 +50,9 @@ let environment = null;
 let village = null;
 let landmarksWorld = null;
 let worldInteractables = null;
+let storyWorld = null;
+let trainingRingTimer = 10;
+let progressionCheckTimer = 1.2;
 let player = null;
 let flightController = null;
 let defensesFx = null;
@@ -122,6 +128,7 @@ function refreshColliders() {
     ...(village?.colliders || []),
     ...(landmarksWorld?.colliders || []),
     ...(worldInteractables?.colliders || []),
+    ...(storyWorld?.colliders || []),
     ...(defensesFx?.colliders || [])
   ];
 }
@@ -164,6 +171,10 @@ function applyGraphicsAndBuildWorld(presetId) {
     scene.remove(worldInteractables.group);
     worldInteractables.dispose();
   }
+  if (storyWorld) {
+    scene.remove(storyWorld.group);
+    storyWorld.dispose();
+  }
   if (village) {
     scene.remove(village.group);
     village.dispose?.();
@@ -179,10 +190,12 @@ function applyGraphicsAndBuildWorld(presetId) {
   village = createVillage(preset.shadowsEnabled, s.world.nests);
   landmarksWorld = createIslandLandmarks(preset, s.world.caveMonoliths || [false, false, false]);
   worldInteractables = createWorldInteractables(preset);
+  ensureStoryState(s);
+  storyWorld = createStoryWorld(preset, s.world.story, s.world.upgrades);
   defensesFx = new DefenseAndFxManager(scene, preset.shadowsEnabled);
   defensesFx.syncDefenses(s.world.defenses);
   invasionManager = new InvasionManager(scene, preset.shadowsEnabled);
-  scene.add(terrain.group, environment.group, village.group, landmarksWorld.group, worldInteractables.group);
+  scene.add(terrain.group, environment.group, village.group, landmarksWorld.group, worldInteractables.group, storyWorld.group);
 
   refreshColliders();
 
@@ -198,6 +211,19 @@ function applyGraphicsAndBuildWorld(presetId) {
 
 function handleRaiderDefeated(raider) {
   const s = store.get();
+  if (raider.isBoss) {
+    ensureStoryState(s);
+    s.world.story.dreadnoughtDefeated = true;
+    storyWorld?.syncStoryVisuals(s.world.story, s.world.upgrades);
+    audio.setRaidMode('calm');
+    audio.playVictoryFanfare();
+    const notes = evaluateProgression(s, store, { silent: false });
+    for (const msg of notes) hud.showToast(msg);
+    hud.showToast("👑 Admiral Ironclaw's Dreadnought retreated! The Island Heart shines forever!");
+    store.save();
+    renderAllHud();
+    return;
+  }
   s.stats.raidersRepelled = (s.stats.raidersRepelled || 0) + 1;
   invasionManager.handleRaiderDefeated(raider, s, (savedEgg) => {
     syncEggEntity(savedEgg, GRAPHICS_PRESETS[s.settings.graphics]?.shadowsEnabled);
@@ -213,6 +239,7 @@ function handleCastAbility() {
     return;
   }
   const hostiles = invasionManager ? invasionManager.getAllHostiles() : [];
+  if (storyWorld?.bossEntity?.state === 'active') hostiles.push(storyWorld.bossEntity);
   const res = ent.castAbility(hostiles, defensesFx, audio, Array.from(dragonEntities.values()), handleRaiderDefeated);
   if (!res.ok) {
     hud.showToast(res.reason);
@@ -626,6 +653,62 @@ function handleWorldInteraction(node, owner) {
     return;
   }
 
+  if (node.type === 'npc') {
+    audio.playUiClick();
+    hud.toggleNpc(true, node.npcId);
+    return;
+  }
+
+  if (node.type === 'beacon') {
+    const b = node.beacon;
+    ensureStoryState(s);
+    if (s.world.story.beaconsLit.includes(b.id)) return;
+    const hasMatching = s.dragons.some((d) => d.element === b.element);
+    if (!hasMatching) {
+      audio.playUiClick();
+      hud.showToast(`Bring a ${b.element.toUpperCase()} dragon in your brood to awaken the ${b.name}!`);
+      return;
+    }
+    s.world.story.beaconsLit.push(b.id);
+    storyWorld?.syncStoryVisuals(s.world.story, s.world.upgrades);
+    audio.playVictoryFanfare();
+    hud.showToast(`🔥 Awakened ${b.name}! A beam of light connects to the Island Heart (${s.world.story.beaconsLit.length}/${ELEMENTAL_BEACONS.length})!`);
+    if (s.world.story.beaconsLit.length >= ELEMENTAL_BEACONS.length && !s.world.story.dreadnoughtDefeated) {
+      storyWorld?.summonDreadnought();
+      audio.setRaidMode('raid');
+      audio.playRaidHorn();
+      hud.showToast("⚔️ All 7 Beacons lit! Admiral Ironclaw's Dreadnought has arrived above Home Village!");
+    }
+    for (const msg of evaluateProgression(s, store, { silent: false })) hud.showToast(msg);
+    store.save();
+    renderAllHud();
+    return;
+  }
+
+  if (node.type === 'barrier') {
+    const br = node.barrier;
+    ensureStoryState(s);
+    if (s.world.story.barriersOpened.includes(br.id)) return;
+    const hasMatch = s.dragons.some((d) => br.requiredElements.includes(d.element));
+    if (!hasMatch) {
+      audio.playUiClick();
+      hud.showToast(br.hint);
+      return;
+    }
+    s.world.story.barriersOpened.push(br.id);
+    storyWorld?.syncStoryVisuals(s.world.story, s.world.upgrades);
+    const parts = [];
+    for (const r of br.rewards || []) {
+      store.addItem(r.itemId, r.qty);
+      parts.push(`+${r.qty} ${ITEMS[r.itemId]?.icon || ''}${ITEMS[r.itemId]?.name || r.itemId}`);
+    }
+    audio.playDiscovery();
+    hud.showToast(`✨ Unsealed ${br.name}! Claimed ${parts.join(', ')}!`);
+    store.save();
+    renderAllHud();
+    return;
+  }
+
   if (node.type === 'signpost' || node.type === 'waystone') {
     audio.playUiClick();
     hud.showToast(node.message);
@@ -857,7 +940,8 @@ function findNearestContextAction() {
   const pools = [
     { owner: village, list: village.interactables || [] },
     { owner: worldInteractables, list: worldInteractables?.interactables || [] },
-    { owner: landmarksWorld?.starlightCave, list: landmarksWorld?.starlightCave?.interactables || [] }
+    { owner: landmarksWorld?.starlightCave, list: landmarksWorld?.starlightCave?.interactables || [] },
+    { owner: storyWorld, list: storyWorld?.interactables || [] }
   ];
   let closestNode = null;
   let closestOwner = null;
@@ -1040,6 +1124,70 @@ const hud = new HudManager(uiRoot, {
     );
     renderAllHud();
   },
+  onBuyUpgrade: (upId) => {
+    const s = store.get();
+    ensureStoryState(s);
+    const spec = VILLAGE_UPGRADES.find((u) => u.id === upId);
+    if (!spec || hasUpgrade(s, upId)) return;
+    if (
+      store.getItemCount('driftwood') < spec.cost.driftwood ||
+      store.getItemCount('meadow_stone') < spec.cost.meadow_stone
+    ) {
+      hud.showToast('Gather more Driftwood & Meadow Stone first!');
+      return;
+    }
+    store.consumeItem('driftwood', spec.cost.driftwood);
+    store.consumeItem('meadow_stone', spec.cost.meadow_stone);
+    s.world.upgrades.push(upId);
+    storyWorld?.syncStoryVisuals(s.world.story, s.world.upgrades);
+    refreshColliders();
+    audio.playVictoryFanfare();
+    hud.showToast(`${spec.icon} Built ${spec.name}!`);
+    for (const msg of evaluateProgression(s, store, { silent: false })) hud.showToast(msg);
+    store.save();
+    renderAllHud();
+  },
+  onTradeOffer: (offerId) => {
+    const s = store.get();
+    const offer = TRADING_OFFERS.find((o) => o.id === offerId);
+    if (!offer) return;
+    const canAfford = Object.entries(offer.give).every(([id, q]) => store.getItemCount(id) >= q);
+    if (!canAfford) {
+      hud.showToast('Not enough items for this trade.');
+      return;
+    }
+    for (const [id, q] of Object.entries(offer.give)) store.consumeItem(id, q);
+    for (const [id, q] of Object.entries(offer.get)) store.addItem(id, q);
+    audio.playPickup();
+    store.save();
+    hud.showToast(`⛺ Traded for ${offer.label}!`);
+    renderAllHud();
+  },
+  onCycleAccessory: (dragonId) => {
+    const s = store.get();
+    ensureStoryState(s);
+    const d = store.getDragonById(dragonId);
+    const ent = dragonEntities.get(dragonId);
+    if (!d || !ent) return;
+    const unlocked = s.world.story.unlockedAccessories || ['none'];
+    const curIdx = unlocked.indexOf(d.accessory || 'none');
+    const nextAcc = unlocked[(curIdx + 1) % unlocked.length] || 'none';
+    ent.setAccessory(nextAcc);
+    audio.playUiClick();
+    store.save();
+    const spec = DRAGON_ACCESSORIES[nextAcc] || DRAGON_ACCESSORIES.none;
+    hud.showToast(`${d.name} equipped ${spec.icon} ${spec.name}!`);
+    renderAllHud();
+  },
+  onSummonBoss: () => {
+    audio.unlock();
+    if (storyWorld?.summonDreadnought()) {
+      audio.setRaidMode('raid');
+      audio.playRaidHorn();
+      hud.showToast("⚔️ Admiral Ironclaw's Dreadnought has arrived above Home Village! Press X to attack!");
+      renderAllHud();
+    }
+  },
   onRequestRender: () => renderAllHud()
 });
 
@@ -1060,12 +1208,18 @@ window.addEventListener('keydown', (e) => {
     audio.playUiClick();
     hud.toggleDefense(!hud.defenseOpen);
   }
+  if (e.code === 'KeyJ') {
+    audio.unlock();
+    audio.playUiClick();
+    hud.toggleCodex(!hud.codexOpen);
+  }
   if (e.code === 'Escape' && hud.isAnyModalOpen()) {
     audio.playUiClick();
     hud.closeAllModals();
   }
 });
 
+evaluateProgression(state, store, { silent: true });
 applyGraphicsAndBuildWorld(state.settings.graphics);
 renderAllHud();
 
@@ -1204,8 +1358,38 @@ function animate(now) {
   const wfProx = Math.max(0, 1 - waterfallDist / 34);
   audio.setWeatherAmbience(s.world.weather === 'drizzle' ? 1 : 0, wfProx, flightController?.active);
 
-  // Update raids, Raider Cove guards, Sunstone Towers & cartoon projectiles
+  storyWorld?.update(elapsed, dt, camera, player.pos);
+
+  // Passive Training Ring XP for Guard dragons
+  if (hasUpgrade(s, 'training_ring')) {
+    trainingRingTimer -= dt;
+    if (trainingRingTimer <= 0) {
+      trainingRingTimer = 10;
+      for (const d of s.dragons) {
+        if (d.order === 'Guard' && !d.injured) {
+          d.xp += 4;
+          d.stamina = Math.min(100, (d.stamina || 100) + 15);
+        }
+      }
+    }
+  }
+
+  // Live progression auto-check (auto-completes any newly met chapters or contracts)
+  progressionCheckTimer -= dt;
+  if (progressionCheckTimer <= 0) {
+    progressionCheckTimer = 1.5;
+    const notes = evaluateProgression(s, store, { silent: false });
+    if (notes.length > 0) {
+      audio.playDiscovery();
+      for (const msg of notes) hud.showToast(msg);
+      store.save();
+      renderAllHud();
+    }
+  }
+
+  // Update raids, Raider Cove guards, Dreadnought Boss, Sunstone Towers & cartoon projectiles
   const hostiles = invasionManager.getAllHostiles();
+  if (storyWorld?.bossEntity?.state === 'active') hostiles.push(storyWorld.bossEntity);
   invasionManager.update(dt, elapsed, s, camera, village, dragonEntities, defensesFx, audio, {
     onToast: (msg) => hud.showToast(msg),
     onEggGrabbed: (egg) => {
@@ -1235,8 +1419,9 @@ function animate(now) {
 
   defensesFx.update(dt, elapsed, hostiles, s.world.defenses, audio, handleRaiderDefeated);
 
+  const nestSpeedMul = hasUpgrade(s, 'greenhouse') ? 1.5 : 1.0;
   for (const eggEnt of eggEntities.values()) {
-    eggEnt.update(dt, elapsed, player, s.world.nests, (id) => village.getNestWorldPos(id), nightFactor, audio, handleHatch);
+    eggEnt.update(dt, elapsed, player, s.world.nests, (id) => village.getNestWorldPos(id), nightFactor, audio, handleHatch, nestSpeedMul);
   }
 
   const allDragonEnts = Array.from(dragonEntities.values());

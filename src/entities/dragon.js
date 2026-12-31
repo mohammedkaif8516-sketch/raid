@@ -308,6 +308,66 @@ export class DragonEntity {
       this.bodyPivot.add(leg);
       this.legs.push(leg);
     }
+
+    this._attachAccessory();
+  }
+
+  _attachAccessory() {
+    const acc = this.record.accessory || 'none';
+    if (acc === 'none' || !this.headPivot) return;
+
+    if (acc === 'explorer_scarf') {
+      const scarfMat = new THREE.MeshStandardMaterial({ color: '#e66c4f', roughness: 0.8, flatShading: true });
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.08, 6, 12), scarfMat);
+      ring.rotation.x = Math.PI / 2;
+      ring.position.set(0, 0.06, 0.02);
+      const tail = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.34, 0.06), scarfMat);
+      tail.position.set(0.22, -0.1, -0.12);
+      tail.rotation.z = 0.25;
+      this.headPivot.add(ring, tail);
+    } else if (acc === 'cloud_goggles') {
+      const strapMat = new THREE.MeshStandardMaterial({ color: '#5c3c28', roughness: 0.85 });
+      const lensMat = new THREE.MeshStandardMaterial({ color: '#9be7f2', emissive: '#3b9eb5', emissiveIntensity: 0.35, roughness: 0.2 });
+      const strap = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.035, 5, 14), strapMat);
+      strap.rotation.x = Math.PI / 2 - 0.15;
+      strap.position.set(0, 0.44, 0.22);
+      for (const side of [-1, 1]) {
+        const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.07, 8), lensMat);
+        lens.rotation.x = Math.PI / 2;
+        lens.position.set(side * 0.16, 0.46, 0.54);
+        this.headPivot.add(lens);
+      }
+      this.headPivot.add(strap);
+    } else if (acc === 'starlight_halo') {
+      const halo = new THREE.Mesh(
+        new THREE.TorusGeometry(0.3, 0.038, 6, 16),
+        new THREE.MeshBasicMaterial({ color: '#d8c2ff' })
+      );
+      halo.rotation.x = Math.PI / 2 - 0.2;
+      halo.position.set(0, 0.78, 0.16);
+      this.headPivot.add(halo);
+    } else if (acc === 'captains_bandana') {
+      const bandMat = new THREE.MeshStandardMaterial({ color: '#c94b38', roughness: 0.8, flatShading: true });
+      const cap = new THREE.Mesh(new THREE.SphereGeometry(0.4, 8, 5, 0, Math.PI * 2, 0, Math.PI * 0.42), bandMat);
+      cap.position.set(0, 0.34, 0.2);
+      this.headPivot.add(cap);
+    } else if (acc === 'sun_crown') {
+      const crownMat = new THREE.MeshStandardMaterial({ color: '#ffd166', emissive: '#e59a2e', emissiveIntensity: 0.35, roughness: 0.35, metalness: 0.3, flatShading: true });
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.24, 0.14, 8), crownMat);
+      band.position.set(0, 0.66, 0.2);
+      this.headPivot.add(band);
+      for (let i = 0; i < 5; i++) {
+        const a = (i / 5) * Math.PI * 2;
+        const tip = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.18, 4), crownMat);
+        tip.position.set(Math.cos(a) * 0.22, 0.78, 0.2 + Math.sin(a) * 0.22);
+        this.headPivot.add(tip);
+      }
+    }
+  }
+
+  setAccessory(accId) {
+    this.record.accessory = accId || 'none';
+    this._buildRig();
   }
 
   _buildFxParticles() {

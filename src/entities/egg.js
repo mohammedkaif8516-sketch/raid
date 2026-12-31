@@ -196,7 +196,7 @@ export class EggEntity {
     return out.copy(this.group.position);
   }
 
-  update(dt, elapsed, player, nests, getNestWorldPos, nightFactor, audio, onHatchReady) {
+  update(dt, elapsed, player, nests, getNestWorldPos, nightFactor, audio, onHatchReady, nestSpeedMul = 1) {
     if (this.hatchBurstTimer > 0) {
       this.hatchBurstTimer = Math.max(0, this.hatchBurstTimer - dt);
       for (const p of this.burstParticles) {
@@ -237,7 +237,7 @@ export class EggEntity {
 
       this.record.progress = Math.min(
         1,
-        this.record.progress + (dt / EGG.hatchDurationSeconds) * nearBonus * cond.mul
+        this.record.progress + (dt / EGG.hatchDurationSeconds) * nearBonus * cond.mul * nestSpeedMul
       );
 
       const excitement = 0.25 + this.record.progress * 1.45;

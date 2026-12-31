@@ -2,6 +2,16 @@
 import { DEFENSE_COSTS, GRAPHICS_PRESETS, LIMITS, NEST_BUILD_COST, WORLD } from '../config.js';
 import { ELEMENTS, getGrowthStage, getNextGrowthStage } from '../data/dragons.js';
 import { CATALYST_IDS, ITEMS, TREAT_PRIORITY } from '../data/items.js';
+import {
+  BREEDING_CONTRACTS,
+  DRAGON_ACCESSORIES,
+  ELEMENTAL_BEACONS,
+  STORY_CHAPTERS,
+  TRADING_OFFERS,
+  VILLAGE_NPCS,
+  VILLAGE_UPGRADES
+} from '../data/quests.js';
+import { getActiveChapter, getCodexSummary, getNextOpenContract, hasUpgrade } from '../systems/progression.js';
 import { COLOR_PALETTES, HORN_STYLES, RARE_MUTATIONS, WING_STYLES } from '../data/genes.js';
 import { FLOATING_PLATFORMS, LANDMARKS, WEATHER_TYPES } from '../data/landmarks.js';
 import { DIFFICULTIES, RAIDER_COVE_CAMP } from '../data/raids.js';
@@ -41,6 +51,11 @@ export class HudManager {
     this.sanctuaryOpen = false;
     this.mapOpen = false;
     this.defenseOpen = false;
+    this.codexOpen = false;
+    this.codexTab = 'story';
+    this.npcOpen = false;
+    this.activeNpcId = null;
+    this._lastCodexKey = '';
     this.sanctuaryTab = 'breed';
     this.parentAId = null;
     this.parentBId = null;
@@ -80,6 +95,7 @@ export class HudManager {
           <div class="pill hidden" id="hud-fps">60 FPS</div>
         </div>
         <div class="pill-group hud-interactive">
+          <button class="icon-btn" id="btn-codex" title="Story, Codex & Upgrades (J)">📖 Journal</button>
           <button class="icon-btn" id="btn-defense" title="Village Defense & Build (V)">🛡️ Defend</button>
           <button class="icon-btn" id="btn-map" title="Island Map (M)">🗺️ Map</button>
           <button class="icon-btn" id="btn-sanctuary" title="Breeding & Family Tree (B)">🥚 Sanctuary</button>
@@ -89,6 +105,14 @@ export class HudManager {
           <button class="icon-btn" id="btn-mute" title="Toggle Audio">🔊</button>
           <button class="icon-btn" id="btn-settings" title="Settings">⚙️</button>
         </div>
+      </div>
+
+      <div class="quest-tracker hud-interactive" id="quest-tracker" title="Click to open Journal & Codex">
+        <div class="quest-tracker-title">
+          <span id="qt-title">📜 Chapter 1</span>
+          <span id="qt-beacons">🔥 0/7</span>
+        </div>
+        <div id="qt-desc">Find and hatch your first dragon egg.</div>
       </div>
 
       <div class="raid-banner hud-interactive hidden" id="raid-banner">
@@ -260,6 +284,33 @@ export class HudManager {
         </div>
       </div>
 
+      <div class="modal-backdrop hud-interactive hidden" id="codex-modal">
+        <div class="modal-card modal-wide">
+          <div class="modal-header-row">
+            <h3 class="modal-title" style="margin:0;">📖 Broodisle Journal &amp; Codex</h3>
+            <span class="pause-pill">⏸ Paused</span>
+            <button class="icon-btn" id="btn-close-codex" style="min-height:34px; padding:4px 12px;">Close</button>
+          </div>
+          <div class="tab-row" style="grid-template-columns: repeat(4, 1fr);">
+            <button class="tab-btn active" data-ctab="story">📜 Story</button>
+            <button class="tab-btn" data-ctab="codex">🧭 Codex</button>
+            <button class="tab-btn" data-ctab="upgrades">🏘️ Village</button>
+            <button class="tab-btn" data-ctab="trade">⛺ Trade</button>
+          </div>
+          <div id="codex-body"></div>
+        </div>
+      </div>
+
+      <div class="modal-backdrop hud-interactive hidden" id="npc-modal">
+        <div class="modal-card">
+          <div class="modal-header-row">
+            <h3 class="modal-title" id="npc-modal-title" style="margin:0;">Villager</h3>
+            <button class="icon-btn" id="btn-close-npc" style="min-height:34px; padding:4px 12px;">Close</button>
+          </div>
+          <div id="npc-modal-body"></div>
+        </div>
+      </div>
+
       <div class="mobile-gate hidden" id="mobile-gate-overlay">
         <div class="mobile-gate-card">
           <div class="rotate-ring" aria-hidden="true">↻</div>
@@ -300,6 +351,14 @@ export class HudManager {
     this.elSanctuaryBody = this.root.querySelector('#sanctuary-body');
     this.elDefenseModal = this.root.querySelector('#defense-modal');
     this.elDefenseBody = this.root.querySelector('#defense-body');
+    this.elCodexModal = this.root.querySelector('#codex-modal');
+    this.elCodexBody = this.root.querySelector('#codex-body');
+    this.elNpcModal = this.root.querySelector('#npc-modal');
+    this.elNpcTitle = this.root.querySelector('#npc-modal-title');
+    this.elNpcBody = this.root.querySelector('#npc-modal-body');
+    this.elQtTitle = this.root.querySelector('#qt-title');
+    this.elQtBeacons = this.root.querySelector('#qt-beacons');
+    this.elQtDesc = this.root.querySelector('#qt-desc');
     this.elMapModal = this.root.querySelector('#map-modal');
     this.elMapCanvas = this.root.querySelector('#island-map-canvas');
     this.elMapCount = this.root.querySelector('#map-discovered-count');
@@ -329,6 +388,23 @@ export class HudManager {
     this.elTimeSkip.addEventListener('click', () => this.cb.onToggleDayNight());
     this.root.querySelector('#btn-fullscreen')?.addEventListener('click', () => this.cb.onToggleFullscreen?.());
 
+    this.root.querySelector('#btn-codex').addEventListener('click', () => this.toggleCodex(true));
+    this.root.querySelector('#quest-tracker').addEventListener('click', () => this.toggleCodex(true));
+    this.root.querySelector('#btn-close-codex').addEventListener('click', () => this.toggleCodex(false));
+    this.elCodexModal.addEventListener('click', (e) => {
+      if (e.target === this.elCodexModal) this.toggleCodex(false);
+    });
+    this.root.querySelectorAll('[data-ctab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.codexTab = btn.dataset.ctab;
+        this._lastCodexKey = '';
+        this.cb.onRequestRender();
+      });
+    });
+    this.root.querySelector('#btn-close-npc').addEventListener('click', () => this.toggleNpc(false));
+    this.elNpcModal.addEventListener('click', (e) => {
+      if (e.target === this.elNpcModal) this.toggleNpc(false);
+    });
     this.root.querySelector('#btn-defense').addEventListener('click', () => this.toggleDefense(true));
     this.root.querySelector('#btn-close-defense').addEventListener('click', () => this.toggleDefense(false));
     this.elDefenseModal.addEventListener('click', (e) => {
@@ -553,7 +629,7 @@ export class HudManager {
   }
 
   isAnyModalOpen() {
-    return this.mobileGateActive || this.settingsOpen || this.sanctuaryOpen || this.mapOpen || this.defenseOpen;
+    return this.mobileGateActive || this.settingsOpen || this.sanctuaryOpen || this.mapOpen || this.defenseOpen || this.codexOpen || this.npcOpen;
   }
 
   closeAllModals() {
@@ -561,10 +637,33 @@ export class HudManager {
     this.sanctuaryOpen = false;
     this.mapOpen = false;
     this.defenseOpen = false;
+    this.codexOpen = false;
+    this.npcOpen = false;
     this.elSettings.classList.add('hidden');
     this.elSanctuary.classList.add('hidden');
     this.elMapModal.classList.add('hidden');
     this.elDefenseModal.classList.add('hidden');
+    this.elCodexModal.classList.add('hidden');
+    this.elNpcModal.classList.add('hidden');
+  }
+
+  toggleCodex(open, tab = null) {
+    if (open) this.closeAllModals();
+    if (tab) this.codexTab = tab;
+    this.codexOpen = open;
+    this.elCodexModal.classList.toggle('hidden', !open);
+    if (open) {
+      this._lastCodexKey = '';
+      this.cb.onRequestRender();
+    }
+  }
+
+  toggleNpc(open, npcId = null) {
+    if (open) this.closeAllModals();
+    this.npcOpen = open;
+    this.activeNpcId = npcId;
+    this.elNpcModal.classList.toggle('hidden', !open);
+    if (open) this.cb.onRequestRender();
   }
 
   toggleSettings(open) {
@@ -1025,9 +1124,187 @@ export class HudManager {
       }
     }
 
+    const activeCh = getActiveChapter(state);
+    const litCount = state.world.story?.beaconsLit?.length || 0;
+    this.elQtBeacons.textContent = `🔥 ${litCount}/${ELEMENTAL_BEACONS.length}`;
+    if (activeCh) {
+      this.elQtTitle.textContent = `📜 Ch.${activeCh.num}: ${activeCh.title}`;
+      this.elQtDesc.textContent = activeCh.desc;
+    } else {
+      this.elQtTitle.textContent = '👑 Island Heart Restored';
+      this.elQtDesc.textContent = 'Endless Mastery Mode — breed rare lines & defend Broodisle!';
+    }
+
     if (this.sanctuaryOpen) this._renderSanctuary(state, nightFactor);
     if (this.mapOpen) this._renderMapModal(state, worldMeta, raidInfo);
     if (this.defenseOpen) this._renderDefenseModal(state, raidInfo);
+    if (this.codexOpen) this._renderCodexModal(state);
+    if (this.npcOpen) this._renderNpcModal(state);
+  }
+
+  _renderNpcModal(state) {
+    const npc = VILLAGE_NPCS.find((n) => n.id === this.activeNpcId) || VILLAGE_NPCS[0];
+    this.elNpcTitle.textContent = `${npc.icon} ${npc.name}`;
+
+    const ch = getActiveChapter(state);
+    const contract = getNextOpenContract(state);
+    const lit = state.world.story?.beaconsLit?.length || 0;
+
+    let body = `<p style="margin:0 0 12px; font-size:13.5px; line-height:1.45;">"${npc.greeting}"</p>`;
+    if (npc.id === 'elder_rowan') {
+      if (ch) {
+        body += `<div class="chapter-row active"><strong>Current Chapter (${ch.num}/6): ${ch.title}</strong><div>${ch.desc}</div><div class="tree-sub">Reward: ${ch.rewardText}</div></div>`;
+      } else {
+        body += `<div class="ok-box">👑 All 6 Chapters complete! Broodisle shines in Endless Mastery Mode.</div>`;
+      }
+      if (lit >= ELEMENTAL_BEACONS.length && !state.world.story?.dreadnoughtDefeated) {
+        body += `<button class="action-btn primary" id="btn-npc-summon-boss" style="width:100%; margin-bottom:8px;">⚔️ Confront Admiral Ironclaw's Dreadnought!</button>`;
+      }
+      body += `<button class="action-btn" id="btn-npc-open-story" style="width:100%;">📖 Open Full Journal &amp; Codex</button>`;
+    } else if (npc.id === 'bram_builder') {
+      body += `<div class="empty-note">Village Upgrades Built: <strong>${(state.world.upgrades || []).length} / ${VILLAGE_UPGRADES.length}</strong></div>`;
+      body += `<div class="action-grid">
+        <button class="action-btn primary" id="btn-npc-upgrades">🏘️ Village Upgrades</button>
+        <button class="action-btn" id="btn-npc-defenses">🛡️ Towers &amp; Walls</button>
+      </div>`;
+    } else {
+      if (contract) {
+        body += `<div class="chapter-row active"><strong>Breeding Contract: ${contract.title}</strong><div>${contract.desc}</div><div class="tree-sub">Reward: ${contract.rewardText}</div></div>`;
+      } else {
+        body += `<div class="ok-box">🔬 You completed all of Mira's Breeding Contracts!</div>`;
+      }
+      body += `<button class="action-btn primary" id="btn-npc-sanctuary" style="width:100%;">🥚 Open Brood Sanctuary</button>`;
+    }
+
+    this.elNpcBody.innerHTML = body;
+    this.elNpcBody.querySelector('#btn-npc-open-story')?.addEventListener('click', () => this.toggleCodex(true, 'story'));
+    this.elNpcBody.querySelector('#btn-npc-upgrades')?.addEventListener('click', () => this.toggleCodex(true, 'upgrades'));
+    this.elNpcBody.querySelector('#btn-npc-defenses')?.addEventListener('click', () => this.toggleDefense(true));
+    this.elNpcBody.querySelector('#btn-npc-sanctuary')?.addEventListener('click', () => this.toggleSanctuary(true));
+    this.elNpcBody.querySelector('#btn-npc-summon-boss')?.addEventListener('click', () => {
+      this.toggleNpc(false);
+      this.cb.onSummonBoss?.();
+    });
+  }
+
+  _renderCodexModal(state) {
+    const inv = state.player.inventory;
+    const st = state.world.story || {};
+    const cKey = `${this.codexTab}|${(st.completedChapters || []).length}|${(st.completedContracts || []).length}|${(st.beaconsLit || []).length}|${(st.barriersOpened || []).length}|${(state.world.upgrades || []).length}|${inv.driftwood || 0}|${inv.meadow_stone || 0}|${inv.sunberry || 0}|${state.dragons.length}`;
+    if (cKey === this._lastCodexKey) return;
+    this._lastCodexKey = cKey;
+
+    this.root.querySelectorAll('[data-ctab]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.ctab === this.codexTab);
+    });
+
+    if (this.codexTab === 'story') {
+      const activeCh = getActiveChapter(state);
+      const chHtml = STORY_CHAPTERS.map((ch) => {
+        const done = (st.completedChapters || []).includes(ch.id);
+        const isCur = activeCh && activeCh.id === ch.id;
+        return `<div class="chapter-row ${done ? 'done' : isCur ? 'active' : ''}">
+          <strong>${done ? '✅' : isCur ? '➡️' : '🔒'} Chapter ${ch.num}: ${ch.title}</strong>
+          <div>${ch.desc}</div>
+          <div class="tree-sub">Reward: ${ch.rewardText}</div>
+        </div>`;
+      }).join('');
+
+      const conHtml = BREEDING_CONTRACTS.map((c) => {
+        const done = (st.completedContracts || []).includes(c.id);
+        return `<div class="chapter-row ${done ? 'done' : ''}">
+          <strong>${done ? '✅' : '🔬'} ${c.title}</strong>
+          <div>${c.desc}</div>
+          <div class="tree-sub">Reward: ${c.rewardText}</div>
+        </div>`;
+      }).join('');
+
+      const canSummon = (st.beaconsLit || []).length >= ELEMENTAL_BEACONS.length && !st.dreadnoughtDefeated;
+      this.elCodexBody.innerHTML = `
+        ${canSummon ? '<button class="action-btn primary" id="btn-codex-boss" style="width:100%; margin-bottom:10px;">⚔️ Summon Admiral Ironclaw’s Dreadnought Finale!</button>' : ''}
+        <div class="setting-label">Main Story — The Island Heart</div>
+        ${chHtml}
+        <div class="setting-label" style="margin-top:10px;">Mira’s Breeding Contracts</div>
+        ${conHtml}
+      `;
+      this.elCodexBody.querySelector('#btn-codex-boss')?.addEventListener('click', () => {
+        this.toggleCodex(false);
+        this.cb.onSummonBoss?.();
+      });
+    } else if (this.codexTab === 'codex') {
+      const sum = getCodexSummary(state);
+      const beaconHtml = ELEMENTAL_BEACONS.map((b) => {
+        const lit = (st.beaconsLit || []).includes(b.id);
+        return `<span class="trait-chip">${lit ? '🔥' : '⚪'} ${b.name} (${b.region})</span>`;
+      }).join('');
+      const accHtml = Object.values(DRAGON_ACCESSORIES)
+        .filter((a) => a.id !== 'none')
+        .map((a) => {
+          const unlocked = (st.unlockedAccessories || []).includes(a.id);
+          return `<span class="trait-chip">${unlocked ? a.icon : '🔒'} ${a.name}</span>`;
+        })
+        .join('');
+
+      this.elCodexBody.innerHTML = `
+        <div class="codex-grid">
+          <div class="codex-stat"><strong>${sum.elementsCount} / 7</strong>Elements Collected</div>
+          <div class="codex-stat"><strong>${sum.mutationsCount} / 3</strong>Rare Mutations</div>
+          <div class="codex-stat"><strong>${sum.beaconsLit} / ${sum.beaconsTotal}</strong>Elemental Beacons Lit</div>
+          <div class="codex-stat"><strong>${sum.barriersOpened} / ${sum.barriersTotal}</strong>Elemental Seals Opened</div>
+          <div class="codex-stat"><strong>${sum.landmarksCount} / ${sum.landmarksTotal}</strong>Island Regions</div>
+          <div class="codex-stat"><strong>${sum.wildEggsFound} / ${sum.wildEggsTotal}</strong>Wild Eggs Found</div>
+        </div>
+        <div class="setting-label">7 Elemental Beacons</div>
+        <div class="chip-wrap" style="margin-bottom:10px;">${beaconHtml}</div>
+        <div class="setting-label">Wearable Dragon Accessories (Equip on Dragon Card)</div>
+        <div class="chip-wrap">${accHtml}</div>
+      `;
+    } else if (this.codexTab === 'upgrades') {
+      this.elCodexBody.innerHTML = VILLAGE_UPGRADES.map((u) => {
+        const built = hasUpgrade(state, u.id);
+        const canAfford =
+          (inv.driftwood || 0) >= u.cost.driftwood &&
+          (inv.meadow_stone || 0) >= u.cost.meadow_stone;
+        return `<div class="nest-row" style="margin-bottom:7px;">
+          <div>
+            <strong>${u.icon} ${u.name}</strong> ${built ? '<span class="stage-pill">Built</span>' : ''}
+            <div class="tree-sub">${u.desc}</div>
+            ${built ? '' : `<div class="tree-sub">Cost: 🪵 ${u.cost.driftwood} Driftwood · 🪨 ${u.cost.meadow_stone} Stone</div>`}
+          </div>
+          ${built ? '✅' : `<button class="action-btn primary" data-buy-upgrade="${u.id}" ${!canAfford ? 'disabled' : ''}>Build</button>`}
+        </div>`;
+      }).join('');
+
+      this.elCodexBody.querySelectorAll('[data-buy-upgrade]').forEach((btn) => {
+        btn.addEventListener('click', () => this.cb.onBuyUpgrade?.(btn.dataset.buyUpgrade));
+      });
+    } else if (this.codexTab === 'trade') {
+      if (!hasUpgrade(state, 'trading_post')) {
+        this.elCodexBody.innerHTML = `
+          <div class="empty-note">
+            Build the <strong>⛺ Island Trading Post</strong> in the <strong>🏘️ Village</strong> tab to trade berries, driftwood &amp; stone for rare catalysts and Starlight Fruit!
+          </div>
+        `;
+        return;
+      }
+      this.elCodexBody.innerHTML = TRADING_OFFERS.map((offer) => {
+        const canAfford = Object.entries(offer.give).every(([id, q]) => (inv[id] || 0) >= q);
+        const giveStr = Object.entries(offer.give)
+          .map(([id, q]) => `${ITEMS[id]?.icon || ''} ${q} ${ITEMS[id]?.name || id}`)
+          .join(' + ');
+        return `<div class="nest-row" style="margin-bottom:7px;">
+          <div>
+            <strong>${offer.label}</strong>
+            <div class="tree-sub">Give: ${giveStr}</div>
+          </div>
+          <button class="action-btn primary" data-trade-id="${offer.id}" ${!canAfford ? 'disabled' : ''}>Trade</button>
+        </div>`;
+      }).join('');
+
+      this.elCodexBody.querySelectorAll('[data-trade-id]').forEach((btn) => {
+        btn.addEventListener('click', () => this.cb.onTradeOffer?.(btn.dataset.tradeId));
+      });
+    }
   }
 
   _renderEggCard(egg, inv, nests, nightFactor) {
@@ -1099,7 +1376,9 @@ export class HudManager {
     const e0Pct = e0 ? Math.round(e0.progress * 100) : -1;
     const isRenaming = this.renamingDragonId === dragon.id;
 
-    const key = `drg:${dragon.id}:${dragon.name}:${dragon.xp}:${hpVal}:${hunVal}:${bondVal}:${dragon.resting ? 1 : 0}:${dragon.injured ? 1 : 0}:${dragon.order}:${bestTreatId}:${treatCount}:${isFlying ? 1 : 0}:${cdKey}:${e0?.id || ''}:${e0Pct}:${this.cardCollapsed ? 1 : 0}:${isRenaming ? 1 : 0}`;
+    const accId = dragon.accessory || 'none';
+    const accSpec = DRAGON_ACCESSORIES[accId] || DRAGON_ACCESSORIES.none;
+    const key = `drg:${dragon.id}:${dragon.name}:${dragon.xp}:${hpVal}:${hunVal}:${bondVal}:${dragon.resting ? 1 : 0}:${dragon.injured ? 1 : 0}:${dragon.order}:${bestTreatId}:${treatCount}:${isFlying ? 1 : 0}:${cdKey}:${e0?.id || ''}:${e0Pct}:${this.cardCollapsed ? 1 : 0}:${isRenaming ? 1 : 0}:${accId}`;
     if (key === this._lastCompanionKey) return;
     this._lastCompanionKey = key;
 
@@ -1179,6 +1458,7 @@ export class HudManager {
           <div class="order-row">
             <button class="order-toggle" id="btn-sleep" ${isFlying ? 'disabled' : ''}>${dragon.resting ? '☀️ Wake' : '💤 Rest'}</button>
             <button class="order-toggle" id="btn-order" ${isFlying ? 'disabled' : ''}>Order: ${dragon.order}</button>
+            <button class="order-toggle" id="btn-cycle-accessory" title="Cycle Unlocked Gear">Gear: ${accSpec.icon}</button>
           </div>
           ${eggStrip}
         `}
@@ -1222,6 +1502,7 @@ export class HudManager {
     this.elCompanion.querySelector('#btn-ride')?.addEventListener('click', () => this.cb.onToggleMount());
     this.elCompanion.querySelector('#btn-sleep')?.addEventListener('click', () => this.cb.onDragonAction('toggleSleep'));
     this.elCompanion.querySelector('#btn-order')?.addEventListener('click', () => this.cb.onToggleOrder());
+    this.elCompanion.querySelector('#btn-cycle-accessory')?.addEventListener('click', () => this.cb.onCycleAccessory?.(dragon.id));
     if (e0) {
       this.elCompanion.querySelector('#btn-mini-warm')?.addEventListener('click', () => this.cb.onWarmEgg(e0.id, false));
     }

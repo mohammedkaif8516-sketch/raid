@@ -29,7 +29,8 @@ export class InvasionManager {
     if (this.phase !== 'calm') return false;
     const diff = this.getDifficulty(state);
     this.phase = 'warning';
-    this.warningTimer = diff.warningSeconds;
+    const lhMul = state.world.upgrades?.includes('lighthouse') ? 2.0 : 1.0;
+    this.warningTimer = diff.warningSeconds * lhMul;
     this.currentApproach = RAID_APPROACHES[Math.floor(Math.random() * RAID_APPROACHES.length)];
     const waveDef = RAID_WAVES[state.world.raid.waveNumber % RAID_WAVES.length];
     this.currentWaveTitle = waveDef.title;
