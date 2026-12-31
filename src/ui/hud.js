@@ -238,6 +238,12 @@ export class HudManager {
           </div>
 
           <div class="setting-row">
+            <button class="action-btn" id="btn-toggle-arrow-alt" style="width:100%;">
+              Flight ↑/↓ Arrows: Climb / Dive
+            </button>
+          </div>
+
+          <div class="setting-row">
             <button class="action-btn" id="btn-unstuck" style="width:100%;">
               🏡 Return to Home Village (Unstuck)
             </button>
@@ -284,6 +290,7 @@ export class HudManager {
     this.elTouchLayer = this.root.querySelector('#touch-layer');
     this.elToggleTouch = this.root.querySelector('#btn-toggle-touch');
     this.elToggleFps = this.root.querySelector('#btn-toggle-fps');
+    this.elToggleArrowAlt = this.root.querySelector('#btn-toggle-arrow-alt');
     this.elResetBtn = this.root.querySelector('#btn-reset-save');
     this.elFlightHud = this.root.querySelector('#flight-hud');
     this.elFlightMode = this.root.querySelector('#flight-mode');
@@ -378,6 +385,10 @@ export class HudManager {
       this.elFps.classList.toggle('hidden', !this.showFps);
       this.elToggleFps.textContent = `FPS: ${this.showFps ? 'On' : 'Off'}`;
       this.cb.onToggleFps?.(this.showFps);
+    });
+
+    this.elToggleArrowAlt?.addEventListener('click', () => {
+      this.cb.onToggleArrowAltitude?.();
     });
 
     this.root.querySelector('#btn-unstuck').addEventListener('click', () => {
@@ -818,12 +829,19 @@ export class HudManager {
     this.elTouchGround.classList.toggle('hidden', isFlying);
     this.elTouchFlight.classList.toggle('hidden', !isFlying);
 
+    const arrowAltOn = state.settings.arrowFlightAltitude !== false;
+    if (this.elToggleArrowAlt) {
+      this.elToggleArrowAlt.textContent = `Flight ↑/↓ Arrows: ${arrowAltOn ? 'Climb / Dive' : 'Throttle'}`;
+    }
+
     if (isFlying) {
       this.elFlightMode.textContent = `🪽 ${flightInfo.mode}`;
       this.elFlightAlt.textContent = `Alt ${flightInfo.altitude}m`;
       this.elFlightStaminaFill.style.width = `${flightInfo.stamina}%`;
       this.elFlightStaminaVal.textContent = String(flightInfo.stamina);
-      this.elControlsHint.textContent = 'WASD Steer · Space Climb · C Dive · Shift Boost · X Ability · R Land · M Map';
+      this.elControlsHint.textContent = arrowAltOn
+        ? 'WASD Steer · ↑/Space Climb · ↓/C Dive · Shift Boost · X Ability · R Land · M Map'
+        : 'WASD/Arrows Steer · Space Climb · C Dive · Shift Boost · X Ability · R Land · M Map';
     } else {
       this.elControlsHint.textContent = 'WASD Move · Space Jump · E Interact · X Ability · R Ride · V Defend · B Sanctuary · M Map';
     }

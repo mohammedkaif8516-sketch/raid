@@ -23,6 +23,10 @@ export class InputManager {
     this.touchDescend = false;
     this.touchBoost = false;
 
+    // Flight arrow-key altitude option
+    this.isFlying = false;
+    this.arrowFlightAltitude = true;
+
     // Camera deltas accumulated per frame
     this.lookDeltaX = 0;
     this.lookDeltaY = 0;
@@ -196,13 +200,22 @@ export class InputManager {
     this.touchBoost = Boolean(active);
   }
 
+  setFlying(active) {
+    this.isFlying = Boolean(active);
+  }
+
+  setArrowFlightAltitude(enabled) {
+    this.arrowFlightAltitude = Boolean(enabled);
+  }
+
   sample() {
+    const useArrowsForAlt = this.isFlying && this.arrowFlightAltitude;
     let kx = 0;
     let kz = 0;
     if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) kx -= 1;
     if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) kx += 1;
-    if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) kz -= 1;
-    if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) kz += 1;
+    if (this.keys.has('KeyW') || (!useArrowsForAlt && this.keys.has('ArrowUp'))) kz -= 1;
+    if (this.keys.has('KeyS') || (!useArrowsForAlt && this.keys.has('ArrowDown'))) kz += 1;
 
     let mx = kx + this.joyX;
     let mz = kz + this.joyZ;
@@ -216,12 +229,16 @@ export class InputManager {
     this.moveZ = mz;
     this.running = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || len > 0.88;
 
-    const ascend = this.keys.has('Space') || this.touchAscend;
+    const ascend =
+      this.keys.has('Space') ||
+      (useArrowsForAlt && this.keys.has('ArrowUp')) ||
+      this.touchAscend;
     const descend =
       this.keys.has('KeyC') ||
       this.keys.has('KeyQ') ||
       this.keys.has('ControlLeft') ||
       this.keys.has('ControlRight') ||
+      (useArrowsForAlt && this.keys.has('ArrowDown')) ||
       this.touchDescend;
     const boost = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.touchBoost;
 

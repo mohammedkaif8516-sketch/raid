@@ -31,7 +31,8 @@ export function createInitialState() {
     settings: {
       graphics: detectDefaultGraphics(),
       muted: false,
-      difficulty: 'normal'
+      difficulty: 'normal',
+      arrowFlightAltitude: true
     },
     world: {
       day: 1,

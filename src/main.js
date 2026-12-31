@@ -31,6 +31,7 @@ const uiRoot = document.getElementById('ui-root');
 const state = store.get();
 const audio = new AudioEngine(state.settings.muted);
 const input = new InputManager(canvas, () => audio.unlock());
+input.setArrowFlightAltitude(state.settings.arrowFlightAltitude !== false);
 
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -1025,6 +1026,20 @@ const hud = new HudManager(uiRoot, {
     audio.unlock();
     handleFastTravel('home_village');
   },
+  onToggleArrowAltitude: () => {
+    const s = store.get();
+    audio.unlock();
+    audio.playUiClick();
+    s.settings.arrowFlightAltitude = !(s.settings.arrowFlightAltitude !== false);
+    input.setArrowFlightAltitude(s.settings.arrowFlightAltitude);
+    store.save();
+    hud.showToast(
+      s.settings.arrowFlightAltitude
+        ? 'Flight ↑/↓ Arrows set to Climb / Dive!'
+        : 'Flight ↑/↓ Arrows set to Forward / Slow Throttle.'
+    );
+    renderAllHud();
+  },
   onRequestRender: () => renderAllHud()
 });
 
@@ -1099,6 +1114,7 @@ function animate(now) {
   elapsed += dt;
 
   const s = store.get();
+  input.setFlying(Boolean(flightController?.active));
   const frameInput = input.sample();
 
   // Live FPS sampling + gentle mobile adaptive resolution guard
