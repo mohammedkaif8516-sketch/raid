@@ -739,7 +739,8 @@ export class DragonEntity {
       }
     } else {
       const slotAngle = this.followIndex * 1.35 + 0.6;
-      const ringR = r.order === 'Guard' ? 2.4 : 2.2 + (this.followIndex % 3) * 0.7;
+      // @fix-dragon-follow-dist
+      const ringR = r.order === 'Guard' ? 4.2 : 5.2 + (this.followIndex % 3) * 1.4;
       const baseTarget = r.order === 'Guard' && nestWorldPos ? nestWorldPos : player.pos;
       const tx = baseTarget.x + Math.cos(slotAngle) * ringR;
       const tz = baseTarget.z + Math.sin(slotAngle) * ringR;
@@ -748,7 +749,7 @@ export class DragonEntity {
       const dz = tz - this.pos.z;
       const dist = Math.hypot(dx, dz);
 
-      if (dist > 2.1 || (this.animState === 'walk' && dist > 1.25)) {
+      if (dist > 3.2 || (this.animState === 'walk' && dist > 2.2)) {
         isMoving = true;
         this.animState = 'walk';
         const spd = dist > 8.0 ? DRAGON.sprintSpeed : DRAGON.moveSpeed;

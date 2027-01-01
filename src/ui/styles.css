@@ -1629,3 +1629,45 @@ body,
     white-space: nowrap;
   }
 }
+
+/* @fix-mobile-companion-hud */
+@media (max-height: 540px), (pointer: coarse) and (max-width: 1024px) {
+  .roster-strip {
+    display: flex;
+    flex-wrap: nowrap !important;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    max-width: min(56vw, 270px);
+    gap: 4px;
+    padding-bottom: 2px;
+    scrollbar-width: none;
+  }
+
+  .roster-strip::-webkit-scrollbar {
+    display: none;
+  }
+
+  .roster-chip {
+    flex: 0 0 auto;
+    padding: 3px 8px !important;
+    font-size: 11px !important;
+    white-space: nowrap;
+  }
+
+  .companion-card {
+    max-height: calc(100dvh - 108px) !important;
+    overflow-y: auto !important;
+    -webkit-overflow-scrolling: touch;
+    padding: 6px 8px !important;
+    gap: 4px !important;
+    width: min(56vw, 250px) !important;
+  }
+
+  .companion-card .action-btn,
+  .companion-card .ride-btn-full,
+  .companion-card .order-toggle {
+    padding: 4px 6px !important;
+    font-size: 11px !important;
+    min-height: 26px !important;
+  }
+}
