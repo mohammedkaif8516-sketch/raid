@@ -20,6 +20,10 @@ import { DRAGON_ACCESSORIES, ELEMENTAL_BEACONS, TRADING_OFFERS, VILLAGE_UPGRADES
 import { ensureStoryState, evaluateProgression, hasUpgrade } from './systems/progression.js';
 import { createStoryWorld } from './world/storyWorld.js';
 import { createEggTreeWorld, MAX_TREE_EGGS } from './world/eggTree.js';
+import { GARDEN_CROPS, GARDEN_GROW_SECONDS } from './world/sporeglowMarsh.js';
+import { TEA_RECIPES } from './world/blossomTerraces.js';
+import { OUTER_ISLE_CONTRACTS } from './data/outerObjectives.js';
+import { FOREST_BLESSINGS, FOREST_FAIRY_RING_WORLD, HOME_FAIRY_RING_WORLD } from './world/magicalForest.js';
 import { PlayerController } from './entities/player.js';
 import { EggEntity, isWildEggLocation } from './entities/egg.js';
 import { DragonEntity } from './entities/dragon.js';
@@ -201,6 +205,8 @@ function applyGraphicsAndBuildWorld(presetId) {
   storyWorld = createStoryWorld(preset, s.world.story, s.world.upgrades);
   eggTreeWorld = createEggTreeWorld(preset);
   eggTreeWorld.syncEggs(s.eggs);
+  landmarksWorld?.sporeglowMarsh?.syncPlots(s.world.gardenPlots || {});
+  landmarksWorld?.magicalForest?.syncForestState(s.world.forestState || {});
   defensesFx = new DefenseAndFxManager(scene, preset.shadowsEnabled);
   defensesFx.syncDefenses(s.world.defenses);
   invasionManager = new InvasionManager(scene, preset.shadowsEnabled);
@@ -718,6 +724,102 @@ function handleWorldInteraction(node, owner) {
     hud.showToast(`✨ Unsealed ${br.name}! Claimed ${parts.join(', ')}!`);
     store.save();
     renderAllHud();
+    return;
+  }
+
+  if (node.type === 'forest_npc') {
+    if (!s.world.forestState) s.world.forestState = { runesActivated: [], veyraMet: false, wispsCaught: 0, blessingsBestowed: 0 };
+    s.world.forestState.veyraMet = true;
+    audio.playDiscovery();
+    store.save();
+    hud.showToast('🌿 Veyra: "Welcome to the Magical Forest! Catch drifting Wisps & awaken the 3 Rune Stones to unlock the Enchantment Altar."');
+    renderAllHud();
+    return;
+  }
+
+  if (node.type === 'forest_wisp') {
+    if (landmarksWorld?.magicalForest?.collectWisp(node)) {
+      if (!s.world.forestState) s.world.forestState = { runesActivated: [], veyraMet: false, wispsCaught: 0, blessingsBestowed: 0 };
+      s.world.forestState.wispsCaught = (s.world.forestState.wispsCaught || 0) + 1;
+      store.addItem('wisp_essence', 1);
+      audio.playPickup();
+      store.save();
+      hud.showToast('✨ Caught an Arcane Wisp! (+1 Wisp Essence)');
+      renderAllHud();
+    }
+    return;
+  }
+
+  if (node.type === 'forest_rune') {
+    if (!s.world.forestState) s.world.forestState = { runesActivated: [], veyraMet: false, wispsCaught: 0, blessingsBestowed: 0 };
+    const lit = s.world.forestState.runesActivated || (s.world.forestState.runesActivated = []);
+    if (!lit.includes(node.runeId)) {
+      lit.push(node.runeId);
+      landmarksWorld?.magicalForest?.syncForestState(s.world.forestState);
+      audio.playDiscovery();
+      store.save();
+      const left = 3 - lit.length;
+      hud.showToast(left > 0
+        ? `🪨 Awakened ${node.runeName}! (${lit.length}/3 — ${left} remaining)`
+        : '🔮 All 3 Rune Stones awakened! The Arcane Enchantment Altar is now active!'
+      );
+      renderAllHud();
+    }
+    return;
+  }
+
+  if (node.type === 'enchantment_altar') {
+    const litCount = (s.world.forestState?.runesActivated || []).length;
+    audio.playUiClick();
+    if (litCount < 3) {
+      hud.showToast(`🪨 Awaken all 3 Ancient Rune Stones first (${litCount}/3 awakened).`);
+      return;
+    }
+    hud.toggleAltar(true);
+    return;
+  }
+
+  if (node.type === 'fairy_ring') {
+    audio.playDiscovery();
+    if (node.destination === 'home') {
+      const hy = getTerrainHeight(HOME_FAIRY_RING_WORLD.x, HOME_FAIRY_RING_WORLD.z);
+      player.pos.set(HOME_FAIRY_RING_WORLD.x, hy + 0.5, HOME_FAIRY_RING_WORLD.z + 2.5);
+      hud.showToast('🍄 Stepped through the Fairy Ring back to Home Village!');
+    } else {
+      player.pos.set(FOREST_FAIRY_RING_WORLD.x, FOREST_FAIRY_RING_WORLD.y + 0.4, FOREST_FAIRY_RING_WORLD.z + 2.5);
+      hud.showToast('🌿 Stepped through the Fairy Ring into the Magical Forest!');
+    }
+    return;
+  }
+
+  if (node.type === 'garden_plot') {
+    if (!s.world.gardenPlots) s.world.gardenPlots = {};
+    const rec = s.world.gardenPlots[node.plotId];
+    if (!rec || !rec.cropId) {
+      audio.playUiClick();
+      hud.toggleGarden(true, node.plotId);
+      return;
+    }
+    if ((rec.progress || 0) >= 1) {
+      const crop = GARDEN_CROPS.find((c) => c.id === rec.cropId) || GARDEN_CROPS[0];
+      store.addItem(crop.id, crop.yieldQty);
+      if (!s.world.outerStats) s.world.outerStats = { gardenHarvests: 0, teasBrewed: 0, storedEggsHatched: 0, claimedOuterObjectives: [] };
+      s.world.outerStats.gardenHarvests = (s.world.outerStats.gardenHarvests || 0) + 1;
+      delete s.world.gardenPlots[node.plotId];
+      landmarksWorld?.sporeglowMarsh?.syncPlots(s.world.gardenPlots);
+      audio.playPickup();
+      store.save();
+      hud.showToast(`🍄 Harvested +${crop.yieldQty} ${crop.icon} ${crop.name}!`);
+      renderAllHud();
+      return;
+    }
+    hud.showToast(`Still growing (${Math.floor((rec.progress || 0) * 100)}%)... Check back soon!`);
+    return;
+  }
+
+  if (node.type === 'tea_pavilion') {
+    audio.playUiClick();
+    hud.toggleTea(true);
     return;
   }
 
@@ -1245,11 +1347,121 @@ const hud = new HudManager(uiRoot, {
     );
     renderAllHud();
   },
+  onBestowForestBlessing: (blessingId) => {
+    const s = store.get();
+    const spec = FOREST_BLESSINGS.find((b) => b.id === blessingId);
+    const d = s.dragons.find((dr) => dr.id === s.activeDragonId && !dr.hibernatingNestId);
+    if (!spec || !d) return;
+    if (!spec.cost.every((c) => (s.inventory[c.itemId] || 0) >= c.qty)) {
+      hud.showToast('Not enough Wisp Essence or ingredients for this Blessing!');
+      return;
+    }
+    for (const c of spec.cost) store.consumeItem(c.itemId, c.qty);
+
+    if (!d.blessings) d.blessings = [];
+    if (!d.blessings.includes(spec.id)) d.blessings.push(spec.id);
+
+    if (spec.id === 'swiftwing') {
+      d.stamina = 100;
+      d.xp = (d.xp || 0) + 60;
+    } else if (spec.id === 'heartwood') {
+      d.maxHp = (d.maxHp || 100) + 25;
+      d.hp = d.maxHp;
+      d.bond = Math.min(100, (d.bond || 0) + 20);
+    } else if (spec.id === 'starweaver') {
+      d.xp = (d.xp || 0) + 140;
+      d.bond = Math.min(100, (d.bond || 0) + 30);
+    }
+
+    if (!s.world.forestState) s.world.forestState = { runesActivated: [], veyraMet: false, wispsCaught: 0, blessingsBestowed: 0 };
+    s.world.forestState.blessingsBestowed = (s.world.forestState.blessingsBestowed || 0) + 1;
+
+    audio.playDiscovery();
+    store.save();
+    hud.showToast(`${spec.icon} Bestowed ${spec.name} upon ${d.name}!`);
+    renderAllHud();
+  },
+  onClaimOuterObjective: (objId) => {
+    const s = store.get();
+    if (!s.world.outerStats) s.world.outerStats = { gardenHarvests: 0, teasBrewed: 0, storedEggsHatched: 0, claimedOuterObjectives: [] };
+    const claimed = s.world.outerStats.claimedOuterObjectives || (s.world.outerStats.claimedOuterObjectives = []);
+    if (claimed.includes(objId)) return;
+
+    const spec = OUTER_ISLE_CONTRACTS.find((o) => o.id === objId);
+    if (!spec || !spec.evaluate(s).done) return;
+
+    for (const r of spec.rewards || []) store.addItem(r.itemId, r.qty);
+    if (spec.xpBonus || spec.bondBonus) {
+      const active = s.dragons.find((d) => d.id === s.activeDragonId && !d.hibernatingNestId);
+      if (active) {
+        if (spec.xpBonus) active.xp = (active.xp || 0) + spec.xpBonus;
+        if (spec.bondBonus) active.bond = Math.min(100, (active.bond || 0) + spec.bondBonus);
+      }
+    }
+    claimed.push(objId);
+    audio.playDiscovery();
+    store.save();
+    hud.showToast(`🏆 Completed "${spec.title}"! Reward: ${spec.rewardText}`);
+    renderAllHud();
+  },
+  onPlantGardenCrop: (plotId, cropId) => { /* @phase12-seed-check */
+    const s = store.get();
+    const crop = GARDEN_CROPS.find((c) => c.id === cropId);
+    if ((s.inventory?.[cropId] || 0) < 1) {
+      audio.playUiClick();
+      hud.showToast(`Need at least 1 ${crop?.name || cropId} in your bag! Get it at: ${crop?.source || 'across Broodisle'}`);
+      return;
+    }
+    store.consumeItem(cropId, 1);
+    if (!s.world.gardenPlots) s.world.gardenPlots = {};
+    s.world.gardenPlots[plotId] = { cropId, progress: 0 };
+    landmarksWorld?.sporeglowMarsh?.syncPlots(s.world.gardenPlots);
+    audio.playUiClick();
+    store.save();
+    hud.showToast(`🌱 Planted 1 ${crop?.name || cropId}! Harvest +${crop?.yieldQty || 2} in ${GARDEN_GROW_SECONDS}s.`);
+    renderAllHud();
+  },
+  onBrewTea: (recipeId) => {
+    const s = store.get();
+    const recipe = TEA_RECIPES.find((r) => r.id === recipeId);
+    const d = s.dragons.find((dr) => dr.id === s.activeDragonId && !dr.hibernatingNestId);
+    if (!recipe || !d) return;
+    if (!recipe.cost.every((c) => (s.inventory[c.itemId] || 0) >= c.qty)) {
+      hud.showToast('Not enough ingredients to brew this tea!');
+      return;
+    }
+    for (const c of recipe.cost) store.consumeItem(c.itemId, c.qty);
+
+    if (recipe.id === 'sunbloom_tea') {
+      d.hp = d.maxHp || 100;
+      d.hunger = 100;
+      d.bond = Math.min(100, (d.bond || 0) + 25);
+    } else if (recipe.id === 'frostwind_brew') {
+      d.stamina = 100;
+      d.mood = 100;
+      d.xp = (d.xp || 0) + 55;
+    } else if (recipe.id === 'starlight_elixir') {
+      d.hp = d.maxHp || 100;
+      d.stamina = 100;
+      d.hunger = 100;
+      d.mood = 100;
+      d.xp = (d.xp || 0) + 130;
+    }
+    audio.playDiscovery();
+    store.save();
+    if (!s.world.outerStats) s.world.outerStats = { gardenHarvests: 0, teasBrewed: 0, storedEggsHatched: 0, claimedOuterObjectives: [] };
+    s.world.outerStats.teasBrewed = (s.world.outerStats.teasBrewed || 0) + 1;
+    store.save();
+    hud.showToast(`${recipe.icon} Brewed ${recipe.name} for ${d.name}!`);
+    renderAllHud();
+  },
   onHatchStoredEgg: (eggId) => {
     const s = store.get();
     const egg = s.eggs.find((e) => e.id === eggId && !e.hatched);
     if (!egg) return;
     handleHatch(egg);
+    if (!s.world.outerStats) s.world.outerStats = { gardenHarvests: 0, teasBrewed: 0, storedEggsHatched: 0, claimedOuterObjectives: [] };
+    s.world.outerStats.storedEggsHatched = (s.world.outerStats.storedEggsHatched || 0) + 1;
     eggTreeWorld?.syncEggs(s.eggs);
     store.save();
     renderAllHud();
@@ -1507,6 +1719,16 @@ function animate(now) {
 
   storyWorld?.update(elapsed, dt, camera, player.pos);
   eggTreeWorld?.update(elapsed);
+  if (s.world.gardenPlots) { /* @phase12-garden-tick */
+    let plotsDirty = false;
+    for (const rec of Object.values(s.world.gardenPlots)) {
+      if (rec && rec.cropId && (rec.progress || 0) < 1) {
+        rec.progress = Math.min(1, (rec.progress || 0) + dt / GARDEN_GROW_SECONDS);
+        plotsDirty = true;
+      }
+    }
+    if (plotsDirty) landmarksWorld?.sporeglowMarsh?.syncPlots(s.world.gardenPlots);
+  }
 
   // Passive Training Ring XP for Guard dragons
   if (hasUpgrade(s, 'training_ring')) {

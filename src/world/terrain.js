@@ -100,6 +100,41 @@ export function getTerrainHeight(x, z) {
   const pondDist = Math.hypot(x - WORLD.pondCenter.x, z - WORLD.pondCenter.z);
   h = THREE.MathUtils.lerp(h, -1.35, 1 - smoothstep(WORLD.pondRadius * 0.45, WORLD.pondRadius * 1.15, pondDist));
 
+  // Raise Magical Forest 68m plateau (x: -10, z: 158, r: 68)
+  const fdx = x - (-10);
+  const fdz = z - 158;
+  const fDist = Math.hypot(fdx, fdz);
+  if (fDist < 72) {
+    const t = Math.max(0, Math.min(1, (72 - fDist) / 14));
+    const smooth = t * t * (3 - 2 * t);
+    h = Math.max(h, -1.5 + (2.6 + 1.5) * smooth);
+  }
+
+  // Raise Sporeglow Marsh plateau (x: -132, z: -24, r: 38)
+  const mdx = x - (-132);
+  const mdz = z - (-24);
+  const mDist = Math.hypot(mdx, mdz);
+  if (mDist < 42) {
+    const t = Math.max(0, Math.min(1, (42 - mDist) / 10));
+    const smooth = t * t * (3 - 2 * t);
+    h = Math.max(h, -1.5 + (2.2 + 1.5) * smooth);
+  }
+
+  // Raise Blossom Terraces 3-tier sakura ridge (x: 24, z: -148, r: 40)
+  const bdx = x - 24;
+  const bdz = z - (-148);
+  const bDist = Math.hypot(bdx, bdz);
+  if (bDist < 44) {
+    const t = Math.max(0, Math.min(1, (44 - bDist) / 10));
+    const smooth = t * t * (3 - 2 * t);
+    let terraceH = 3.2;
+    const d2 = Math.hypot(bdx, bdz + 3.5);
+    const d3 = Math.hypot(bdx, bdz + 8.5);
+    if (d2 < 24.5) terraceH = 4.7;
+    if (d3 < 13.5) terraceH = 6.2;
+    h = Math.max(h, -1.5 + (terraceH + 1.5) * smooth);
+  }
+
   // Raise Slumbering Sanctuary island plateau (x: 148, z: 42, r: 42) & flat 52m cavern floor
   const sdx = x - 148;
   const sdz = z - 42;

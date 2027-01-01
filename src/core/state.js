@@ -190,6 +190,13 @@ class StateStore {
           z: CAVE_NEST_WORLD.z
         });
       }
+      if (!merged.world.gardenPlots) merged.world.gardenPlots = {};
+      if (!merged.world.forestState) {
+        merged.world.forestState = { runesActivated: [], veyraMet: false, wispsCaught: 0, blessingsBestowed: 0 };
+      }
+      if (!merged.world.outerStats) {
+        merged.world.outerStats = { gardenHarvests: 0, teasBrewed: 0, storedEggsHatched: 0, claimedOuterObjectives: [] };
+      }
       if (!merged.world.nests.some((n) => n.id === 'nest_waterfall_grotto')) {
         merged.world.nests.push({
           id: 'nest_waterfall_grotto',

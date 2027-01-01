@@ -3,6 +3,33 @@ import { normalizeGenes } from './genes.js';
 
 export const LANDMARKS = [
   {
+    id: 'magical_forest',
+    name: 'Magical Forest',
+    icon: '🌿',
+    x: -10,
+    z: 158,
+    radius: 66,
+    desc: 'An ancient 4-zone enchanted woodland with the Elder World-Tree, Whispering Brook, Fairy Ring, and Arcane Enchantment Altar.'
+  },
+  {
+    id: 'sporeglow_marsh',
+    name: 'Sporeglow Marsh',
+    icon: '🍄',
+    x: -132,
+    z: -24,
+    radius: 36,
+    desc: 'A bioluminescent giant mushroom forest with a 6-plot Rare Treat Garden.'
+  },
+  {
+    id: 'blossom_terraces',
+    name: 'Blossom Terraces',
+    icon: '🌸',
+    x: 24,
+    z: -148,
+    radius: 38,
+    desc: 'Tiered sakura hills, koi ponds, and a hilltop Tea Pavilion for brewing Dragon Elixirs.'
+  },
+  {
     id: 'slumber_sanctuary',
     name: 'Slumbering Sanctuary',
     icon: '🍂',

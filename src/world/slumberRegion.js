@@ -347,8 +347,10 @@ export function createSlumberRegion(preset) {
     });
   }
 
-  // Hanging bronze chain chandeliers down the 52m cavern
-  for (const lz of [8, 19, 30, 42]) {
+  // Hanging bronze chain chandeliers down the 52m cavern (fewer lights on mobile/low)
+  const isMobileSlumber = typeof window !== 'undefined' && (window.innerWidth <= 1024 || window.innerHeight <= 540);
+  const chandelierZ = !shadows || isMobileSlumber ? [14, 34] : [8, 19, 30, 42];
+  for (const lz of chandelierZ) {
     const ch = new THREE.Group();
     ch.position.set(0, 8.2, lz);
     const chain = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.6, 5), matBronze);
@@ -372,7 +374,8 @@ export function createSlumberRegion(preset) {
   // Gentle drifting golden sleep-motes inside the cavern
   const moteGeo = new THREE.OctahedronGeometry(0.09, 0);
   disposables.push(moteGeo);
-  for (let i = 0; i < 18; i++) {
+  const moteCount = !shadows || isMobileSlumber ? 8 : 18;
+  for (let i = 0; i < moteCount; i++) {
     const m = new THREE.Mesh(moteGeo, matAmberGlow);
     m.userData = {
       bx: (Math.sin(i * 2.7) * 6.5),

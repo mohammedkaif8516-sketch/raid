@@ -1500,3 +1500,132 @@ body,
     top: max(92px, calc(env(safe-area-inset-top) + 88px));
   }
 }
+
+/* Mobile Landscape Ultra-Compact Raid Banner & Countdown */
+@media (max-height: 540px), (pointer: coarse) and (max-width: 1024px) {
+  #raid-banner.raid-banner {
+    top: max(60px, calc(env(safe-area-inset-top) + 56px));
+    left: 50%;
+    transform: translateX(-50%);
+    width: auto;
+    max-width: min(230px, 52vw);
+    padding: 3px 9px;
+    gap: 5px;
+    border-radius: 999px;
+    border-width: 1.5px;
+    font-size: 10px;
+    line-height: 1.15;
+    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.28);
+  }
+
+  #raid-banner.raid-banner * {
+    font-size: 10px !important;
+    line-height: 1.15 !important;
+    margin: 0 !important;
+  }
+
+  #raid-banner.raid-banner strong,
+  #raid-banner.raid-banner .raid-timer,
+  #raid-banner.raid-banner .raid-countdown {
+    font-size: 10.5px !important;
+    font-weight: 800;
+  }
+
+  #raid-banner.raid-banner button {
+    padding: 2px 6px !important;
+    min-height: 20px !important;
+    font-size: 9.5px !important;
+    border-radius: 999px !important;
+  }
+
+  /* Keep toasts clear below the compact raid pill */
+  .toast-stack {
+    top: max(88px, calc(env(safe-area-inset-top) + 84px));
+  }
+}
+
+/* Phase 10-12 Mobile Modal & Seed Hint Polish */
+.seed-hint {
+  font-size: 11px;
+  color: #ffd599;
+  margin-top: 2px;
+}
+
+@media (max-height: 540px), (pointer: coarse) and (max-width: 1024px) {
+  #egg-inspect-modal .modal-card,
+  #egg-tree-modal .modal-card,
+  #garden-modal .modal-card,
+  #tea-modal .modal-card {
+    max-height: 82dvh;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    padding: 10px 12px;
+    width: min(92vw, 460px);
+  }
+
+  #egg-tree-modal .nest-row,
+  #garden-modal .nest-row,
+  #tea-modal .nest-row {
+    gap: 8px;
+    padding: 6px 8px;
+    align-items: center;
+  }
+
+  #egg-inspect-modal .action-btn,
+  #egg-tree-modal .action-btn,
+  #garden-modal .action-btn,
+  #tea-modal .action-btn {
+    min-height: 34px;
+    padding: 5px 10px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+}
+
+/* Phase 14 Magical Forest Altar Mobile Polish */
+@media (max-height: 540px), (pointer: coarse) and (max-width: 1024px) {
+  #altar-modal .modal-card {
+    max-height: 82dvh;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    padding: 10px 12px;
+    width: min(92vw, 460px);
+  }
+
+  #altar-modal .nest-row {
+    gap: 8px;
+    padding: 6px 8px;
+    align-items: center;
+  }
+
+  #altar-modal .action-btn {
+    min-height: 34px;
+    padding: 5px 10px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+}
+
+/* Phase 14 Mobile Codex & Outer Isles Scroll Polish */
+@media (max-height: 540px), (pointer: coarse) and (max-width: 1024px) {
+  #codex-modal .modal-card {
+    max-height: 82dvh;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    padding: 10px 12px;
+    width: min(94vw, 520px);
+  }
+
+  #outer-codex-section .nest-row {
+    gap: 8px;
+    padding: 6px 8px;
+    align-items: center;
+  }
+
+  #outer-codex-section .action-btn {
+    min-height: 32px;
+    padding: 4px 10px;
+    font-size: 11.5px;
+    white-space: nowrap;
+  }
+}

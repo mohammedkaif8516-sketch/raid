@@ -7,6 +7,9 @@ import { createStarlightCave } from './starlightCave.js';
 import { createWaterfallCave } from './waterfallCave.js';
 import { createStarlightVillage } from './starlightVillage.js';
 import { createSlumberRegion, SLUMBER_ISLAND_CENTER } from './slumberRegion.js';
+import { createSporeglowMarsh } from './sporeglowMarsh.js';
+import { createBlossomTerraces } from './blossomTerraces.js';
+import { createMagicalForest } from './magicalForest.js';
 
 export function createIslandLandmarks(preset, initialMonolithsLit = [false, false, false]) {
   const group = new THREE.Group();
@@ -19,6 +22,9 @@ export function createIslandLandmarks(preset, initialMonolithsLit = [false, fals
   const starlightVillage = createStarlightVillage(preset);
   const waterfallCave = createWaterfallCave(preset);
   const slumberRegion = createSlumberRegion(preset);
+  const sporeglowMarsh = createSporeglowMarsh(preset);
+  const blossomTerraces = createBlossomTerraces(preset);
+  const magicalForest = createMagicalForest(preset);
 
   // Sculpted golden-autumn island plateau mesh beneath Slumbering Sanctuary
   const slumberBaseMat = new THREE.MeshStandardMaterial({ color: '#c48d49', roughness: 0.92, flatShading: true });
@@ -30,8 +36,16 @@ export function createIslandLandmarks(preset, initialMonolithsLit = [false, fals
   slumberCliff.position.set(SLUMBER_ISLAND_CENTER.x, -1.6, SLUMBER_ISLAND_CENTER.z);
   disposables.push(slumberBaseMat, slumberRimMat);
 
-  group.add(starlightCave.group, starlightVillage.group, waterfallCave.group, slumberTop, slumberCliff, slumberRegion.group);
-  colliders.push(...starlightCave.colliders, ...starlightVillage.colliders, ...waterfallCave.colliders, ...slumberRegion.colliders);
+  group.add(
+    starlightCave.group, starlightVillage.group, waterfallCave.group,
+    slumberTop, slumberCliff, slumberRegion.group,
+    sporeglowMarsh.group, blossomTerraces.group, magicalForest.group
+  );
+  colliders.push(
+    ...starlightCave.colliders, ...starlightVillage.colliders, ...waterfallCave.colliders,
+    ...slumberRegion.colliders, ...sporeglowMarsh.colliders, ...blossomTerraces.colliders,
+    ...magicalForest.colliders
+  );
 
   // Shared warm storybook materials (balanced, low-glare emissives)
   const matRock = new THREE.MeshStandardMaterial({ color: '#8c8a84', roughness: 0.94, flatShading: true });
@@ -676,6 +690,9 @@ export function createIslandLandmarks(preset, initialMonolithsLit = [false, fals
     starlightVillage.update(elapsed);
     waterfallCave.update(elapsed, dt);
     slumberRegion.update(elapsed);
+    sporeglowMarsh.update(elapsed);
+    blossomTerraces.update(elapsed);
+    magicalForest.update(elapsed, dt);
 
     for (const rip of wfRipples) {
       const t = (elapsed * 0.48 + rip.userData.phase) % 1;
@@ -765,8 +782,14 @@ export function createIslandLandmarks(preset, initialMonolithsLit = [false, fals
     starlightVillage.dispose();
     waterfallCave.dispose();
     slumberRegion.dispose();
+    sporeglowMarsh.dispose();
+    blossomTerraces.dispose();
+    magicalForest.dispose();
     for (const d of disposables) d.dispose();
   }
 
-  return { group, colliders, starlightCave, starlightVillage, waterfallCave, slumberRegion, update, dispose };
+  return {
+    group, colliders, starlightCave, starlightVillage, waterfallCave,
+    slumberRegion, sporeglowMarsh, blossomTerraces, magicalForest, update, dispose
+  };
 }

@@ -13,6 +13,10 @@ import {
 } from '../data/quests.js';
 import { getActiveChapter, getCodexSummary, getNextOpenContract, hasUpgrade } from '../systems/progression.js';
 import { MAX_TREE_EGGS } from '../world/eggTree.js';
+import { GARDEN_CROPS } from '../world/sporeglowMarsh.js';
+import { TEA_RECIPES } from '../world/blossomTerraces.js';
+import { OUTER_ISLE_CONTRACTS, OUTER_CODEX_LORE } from '../data/outerObjectives.js';
+import { FOREST_BLESSINGS } from '../world/magicalForest.js';
 import { COLOR_PALETTES, HORN_STYLES, RARE_MUTATIONS, WING_STYLES } from '../data/genes.js';
 import { FLOATING_PLATFORMS, LANDMARKS, WEATHER_TYPES } from '../data/landmarks.js';
 import { DIFFICULTIES, RAIDER_COVE_CAMP } from '../data/raids.js';
@@ -58,6 +62,10 @@ export class HudManager {
     this.activeNpcId = null;
     this.eggInspectOpen = false;
     this.eggTreeOpen = false;
+    this.gardenOpen = false;
+    this.activePlotId = null;
+    this.teaOpen = false;
+    this.altarOpen = false;
     this._lastCodexKey = '';
     this.sanctuaryTab = 'breed';
     this.parentAId = null;
@@ -304,6 +312,38 @@ export class HudManager {
         </div>
       </div>
 
+      <div class="modal-backdrop hud-interactive hidden" id="garden-modal">
+        <div class="modal-card">
+          <div class="modal-header-row">
+            <h3 class="modal-title" style="margin:0;">🍄 Sporeglow Treat Garden</h3>
+            <button class="icon-btn" id="btn-close-garden" style="min-height:34px; padding:4px 12px;">Close</button>
+          </div>
+          <div id="garden-body"></div>
+        </div>
+      </div>
+
+      <div class="modal-backdrop hud-interactive hidden" id="altar-modal">
+        <div class="modal-card modal-wide">
+          <div class="modal-header-row">
+            <h3 class="modal-title" style="margin:0;">🔮 Arcane Enchantment Altar</h3>
+            <span class="pause-pill">⏸ Paused</span>
+            <button class="icon-btn" id="btn-close-altar" style="min-height:34px; padding:4px 12px;">Close</button>
+          </div>
+          <div id="altar-body"></div>
+        </div>
+      </div>
+
+      <div class="modal-backdrop hud-interactive hidden" id="tea-modal">
+        <div class="modal-card modal-wide">
+          <div class="modal-header-row">
+            <h3 class="modal-title" style="margin:0;">🌸 Blossom Tea Pavilion</h3>
+            <span class="pause-pill">⏸ Paused</span>
+            <button class="icon-btn" id="btn-close-tea" style="min-height:34px; padding:4px 12px;">Close</button>
+          </div>
+          <div id="tea-body"></div>
+        </div>
+      </div>
+
       <div class="modal-backdrop hud-interactive hidden" id="egg-inspect-modal">
         <div class="modal-card">
           <div class="modal-header-row">
@@ -377,6 +417,12 @@ export class HudManager {
     this.elDefenseBody = this.root.querySelector('#defense-body');
     this.elCodexModal = this.root.querySelector('#codex-modal');
     this.elCodexBody = this.root.querySelector('#codex-body');
+    this.elGardenModal = this.root.querySelector('#garden-modal');
+    this.elGardenBody = this.root.querySelector('#garden-body');
+    this.elAltarModal = this.root.querySelector('#altar-modal');
+    this.elAltarBody = this.root.querySelector('#altar-body');
+    this.elTeaModal = this.root.querySelector('#tea-modal');
+    this.elTeaBody = this.root.querySelector('#tea-body');
     this.elEggInspectModal = this.root.querySelector('#egg-inspect-modal');
     this.elEggInspectBody = this.root.querySelector('#egg-inspect-body');
     this.elEggTreeModal = this.root.querySelector('#egg-tree-modal');
@@ -428,6 +474,18 @@ export class HudManager {
         this._lastCodexKey = '';
         this.cb.onRequestRender();
       });
+    });
+    this.root.querySelector('#btn-close-garden').addEventListener('click', () => this.toggleGarden(false));
+    this.elGardenModal.addEventListener('click', (e) => {
+      if (e.target === this.elGardenModal) this.toggleGarden(false);
+    });
+    this.root.querySelector('#btn-close-altar').addEventListener('click', () => this.toggleAltar(false));
+    this.elAltarModal.addEventListener('click', (e) => {
+      if (e.target === this.elAltarModal) this.toggleAltar(false);
+    });
+    this.root.querySelector('#btn-close-tea').addEventListener('click', () => this.toggleTea(false));
+    this.elTeaModal.addEventListener('click', (e) => {
+      if (e.target === this.elTeaModal) this.toggleTea(false);
     });
     this.root.querySelector('#btn-close-egg-inspect').addEventListener('click', () => this.toggleEggInspect(false));
     this.elEggInspectModal.addEventListener('click', (e) => {
@@ -665,7 +723,7 @@ export class HudManager {
   }
 
   isAnyModalOpen() {
-    return this.mobileGateActive || this.settingsOpen || this.sanctuaryOpen || this.mapOpen || this.defenseOpen || this.codexOpen || this.npcOpen || this.eggInspectOpen || this.eggTreeOpen;
+    return this.mobileGateActive || this.settingsOpen || this.sanctuaryOpen || this.mapOpen || this.defenseOpen || this.codexOpen || this.npcOpen || this.eggInspectOpen || this.eggTreeOpen || this.gardenOpen || this.teaOpen || this.altarOpen;
   }
 
   closeAllModals() {
@@ -685,6 +743,34 @@ export class HudManager {
     this.elNpcModal.classList.add('hidden');
     this.elEggInspectModal.classList.add('hidden');
     this.elEggTreeModal.classList.add('hidden');
+    this.gardenOpen = false;
+    this.teaOpen = false;
+    this.elGardenModal.classList.add('hidden');
+    this.elTeaModal.classList.add('hidden');
+    this.altarOpen = false;
+    this.elAltarModal.classList.add('hidden');
+  }
+
+  toggleAltar(open) {
+    if (open) this.closeAllModals();
+    this.altarOpen = open;
+    this.elAltarModal.classList.toggle('hidden', !open);
+    if (open) this.cb.onRequestRender();
+  }
+
+  toggleGarden(open, plotId = null) {
+    if (open) this.closeAllModals();
+    this.gardenOpen = open;
+    if (plotId) this.activePlotId = plotId;
+    this.elGardenModal.classList.toggle('hidden', !open);
+    if (open) this.cb.onRequestRender();
+  }
+
+  toggleTea(open) {
+    if (open) this.closeAllModals();
+    this.teaOpen = open;
+    this.elTeaModal.classList.toggle('hidden', !open);
+    if (open) this.cb.onRequestRender();
   }
 
   toggleEggInspect(open) {
@@ -1192,10 +1278,106 @@ export class HudManager {
     if (this.sanctuaryOpen) this._renderSanctuary(state, nightFactor);
     if (this.mapOpen) this._renderMapModal(state, worldMeta, raidInfo);
     if (this.defenseOpen) this._renderDefenseModal(state, raidInfo);
-    if (this.codexOpen) this._renderCodexModal(state);
+    if (this.codexOpen) {
+      this._renderCodexModal(state);
+      this._renderOuterCodexSection(state);
+    }
     if (this.npcOpen) this._renderNpcModal(state);
     if (this.eggInspectOpen) this._renderEggInspectModal(state);
     if (this.eggTreeOpen) this._renderEggTreeModal(state);
+    if (this.gardenOpen) this._renderGardenModal(state);
+    if (this.teaOpen) this._renderTeaModal(state);
+    if (this.altarOpen) this._renderAltarModal(state);
+  }
+
+  _renderAltarModal(state) {
+    const inv = state.inventory || {};
+    const activeDragon = (state.dragons || []).find((d) => d.id === state.activeDragonId && !d.hibernatingNestId);
+    const rows = FOREST_BLESSINGS.map((b) => {
+      const canAfford = b.cost.every((c) => (inv[c.itemId] || 0) >= c.qty);
+      const costText = b.cost.map((c) => `${c.qty}× ${c.itemId.replace('_', ' ')} (have ${inv[c.itemId] || 0})`).join(' + ');
+      const already = activeDragon?.blessings?.includes(b.id);
+      return `<div class="nest-row" style="margin-bottom:8px;">
+        <div>
+          <strong>${b.icon} ${b.name}</strong> ${already ? '<span class="stage-pill">✨ Attuned</span>' : ''}
+          <div class="tree-sub">${b.desc}</div>
+          <div class="tree-sub" style="opacity:0.85;">Cost: ${costText}</div>
+        </div>
+        <button class="action-btn primary" data-bestow-blessing="${b.id}" ${canAfford && activeDragon ? '' : 'disabled'}>Bestow</button>
+      </div>`;
+    }).join('');
+
+    this.elAltarBody.innerHTML = `
+      <div class="setting-label">Active Dragon: ${activeDragon ? activeDragon.name : 'None awake'} · Wisp Essence: ${inv.wisp_essence || 0}</div>
+      ${rows}
+    `;
+
+    this.elAltarBody.querySelectorAll('[data-bestow-blessing]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.cb.onBestowForestBlessing?.(btn.dataset.bestowBlessing);
+      });
+    });
+  }
+
+  _renderGardenModal(state) { /* @phase12-seed-req */
+    const plotId = this.activePlotId;
+    const inv = state.inventory || {};
+    const rows = GARDEN_CROPS.map((crop) => {
+      const owned = inv[crop.id] || 0;
+      const canPlant = owned >= 1;
+      return `
+      <div class="nest-row" style="margin-bottom:7px;">
+        <div>
+          <strong>${crop.icon} ${crop.name}</strong>
+          <span class="stage-pill">In bag: ${owned}</span>
+          <div class="tree-sub">Uses 1 · Grows in 45s · Harvests +${crop.yieldQty}</div>
+          ${canPlant ? '' : `<div class="seed-hint">📍 Get at: ${crop.source}</div>`}
+        </div>
+        <button class="action-btn ${canPlant ? 'primary' : ''}" data-plant-crop="${crop.id}" ${canPlant ? '' : 'disabled'}>
+          ${canPlant ? '🌱 Plant' : 'Need 1'}
+        </button>
+      </div>`;
+    }).join('');
+
+    this.elGardenBody.innerHTML = `
+      <div class="setting-label">Plant a treat (requires at least 1 in your bag):</div>
+      ${rows}
+    `;
+
+    this.elGardenBody.querySelectorAll('[data-plant-crop]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.toggleGarden(false);
+        this.cb.onPlantGardenCrop?.(plotId, btn.dataset.plantCrop);
+      });
+    });
+  }
+
+  _renderTeaModal(state) {
+    const inv = state.inventory || {};
+    const activeDragon = (state.dragons || []).find((d) => d.id === state.activeDragonId && !d.hibernatingNestId);
+    const rows = TEA_RECIPES.map((r) => {
+      const canAfford = r.cost.every((c) => (inv[c.itemId] || 0) >= c.qty);
+      const costText = r.cost.map((c) => `${c.qty}× ${c.itemId.replace('_', ' ')} (have ${inv[c.itemId] || 0})`).join(' + ');
+      return `<div class="nest-row" style="margin-bottom:8px;">
+        <div>
+          <strong>${r.icon} ${r.name}</strong>
+          <div class="tree-sub">${r.desc}</div>
+          <div class="tree-sub" style="opacity:0.85;">Cost: ${costText}</div>
+        </div>
+        <button class="action-btn primary" data-brew-tea="${r.id}" ${canAfford && activeDragon ? '' : 'disabled'}>Brew</button>
+      </div>`;
+    }).join('');
+
+    this.elTeaBody.innerHTML = `
+      <div class="setting-label">Active Dragon: ${activeDragon ? activeDragon.name : 'None awake'}</div>
+      ${rows}
+    `;
+
+    this.elTeaBody.querySelectorAll('[data-brew-tea]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.cb.onBrewTea?.(btn.dataset.brewTea);
+      });
+    });
   }
 
   _renderEggInspectModal(state) {
