@@ -1288,8 +1288,8 @@ const hud = new HudManager(uiRoot, {
   },
   onToggleOrder: () => {
     const _st = store.get();
-    const _ad = _st.dragons.find((d) => d.id === _st.activeDragonId);
-    if (!_ad || _ad.hibernatingNestId) {
+    const _ad = _st.dragons.find((d) => d.id === (_st.activeDragonId ?? _st.selectedDragonId));
+    if (_ad?.hibernatingNestId) {
       hud.showToast('💤 Awaken this dragon before giving orders.');
       return;
     }
