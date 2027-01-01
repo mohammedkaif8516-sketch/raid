@@ -394,6 +394,11 @@ function handleDragonAction(action) {
 
 function handleToggleMount() {
   const s = store.get();
+  const activeCheck = s.dragons.find((d) => d.id === s.activeDragonId);
+  if (!player.mountedDragonId && activeCheck?.hibernatingNestId) {
+    hud.showToast('💤 Cannot ride a hibernating dragon! Awaken it at its nest first.');
+    return;
+  }
   audio.unlock();
   if (!flightController) return;
 
@@ -936,6 +941,7 @@ function handleWorldInteraction(node, owner) {
 
   if (node.type === 'moonpool') {
     for (const d of s.dragons) {
+      if (d.hibernatingNestId) continue;
       d.hp = d.maxHp || 100;
       d.stamina = 100;
       d.injured = false;
@@ -993,6 +999,7 @@ function handleWorldInteraction(node, owner) {
     } else if (kind === 'waterfall') {
       node.cooldown = 30;
       for (const d of s.dragons) {
+      if (d.hibernatingNestId) continue;
         d.hp = d.maxHp || 100;
         d.stamina = 100;
         d.injured = false;
@@ -1280,6 +1287,12 @@ const hud = new HudManager(uiRoot, {
     renderAllHud();
   },
   onToggleOrder: () => {
+    const _st = store.get();
+    const _ad = _st.dragons.find((d) => d.id === _st.activeDragonId);
+    if (!_ad || _ad.hibernatingNestId) {
+      hud.showToast('💤 Awaken this dragon before giving orders.');
+      return;
+    }
     const s = store.get();
     const d = store.getActiveDragon();
     if (!d) return;
@@ -1736,6 +1749,7 @@ function animate(now) {
     if (trainingRingTimer <= 0) {
       trainingRingTimer = 10;
       for (const d of s.dragons) {
+      if (d.hibernatingNestId) continue;
         if (d.order === 'Guard' && !d.injured) {
           d.xp += 4;
           d.stamina = Math.min(100, (d.stamina || 100) + 15);

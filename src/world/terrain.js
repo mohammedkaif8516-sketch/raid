@@ -199,15 +199,23 @@ export function isInPond(x, z) {
   return Math.hypot(x - WORLD.pondCenter.x, z - WORLD.pondCenter.z) < WORLD.pondRadius * 0.86;
 }
 
+// @fix-region-detection
 export function getBiomeAt(x, z, y = 0) {
+  // Outer Isles (checked first, altitude-independent for walking, climbing & flying)
+  if (Math.hypot(x + 10, z - 158) < 72) return 'magical_forest';
+  if (Math.hypot(x - 148, z - 42) < 58) return 'slumber_sanctuary';
+  if (Math.hypot(x + 132, z + 24) < 46) return 'sporeglow_marsh';
+  if (Math.hypot(x - 24, z + 148) < 48) return 'blossom_terraces';
+
+  // Core Island Regions
   if (y > 22 && Math.hypot(x - 24, z + 48) < 34) return 'sky_isles';
-  if (Math.hypot(x + 8, z + 94) < 34 && y > 9) return 'frostcrown_peak';
+  if (Math.hypot(x + 8, z + 94) < 34 && y > 6) return 'frostcrown_peak';
   if (Math.hypot(x - 68, z + 74) < 34) return 'ember_volcano';
   if (Math.hypot(x - 90, z + 6) < 28) return 'windswept_cliffs';
   if (distToSegment(x, z, 52, 52, 76, 76) < 16) return 'crystal_caves';
   if (Math.hypot(x + 70, z - 24) < 28) return 'cascade_waterfalls';
   if (Math.hypot(x + 54, z + 40) < 32) return 'whispering_forest';
-  if (z > 68 && Math.abs(x - 4) < 48) return 'sunbeam_beach';
+  if (z > 68 && z < 118 && Math.abs(x - 4) < 48) return 'sunbeam_beach';
   if (Math.hypot(x, z) < 15) return 'home_village';
   return 'sunlit_meadow';
 }

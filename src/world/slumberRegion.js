@@ -1,3 +1,4 @@
+// @fix-zfight-slumber
 // @broodisle-phase10-overhaul
 import * as THREE from 'three';
 import { ELEMENTS } from '../data/dragons.js';
@@ -103,7 +104,7 @@ export function createSlumberRegion(preset) {
     roughness: 0.26
   });
   const matCushion = new THREE.MeshStandardMaterial({ color: '#e3cda8', roughness: 0.94, flatShading: true });
-  const matCarpet = new THREE.MeshStandardMaterial({ color: '#8f523a', roughness: 0.92, flatShading: true });
+  const matCarpet = new THREE.MeshStandardMaterial({ color: '#8f523a', roughness: 0.92, flatShading: true , polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
 
   disposables.push(
     matBasalt, matCaveWall, matSlate, matMoss, matAutumnGold, matAutumnRed,
@@ -199,17 +200,17 @@ export function createSlumberRegion(preset) {
   // =========================================================================
   const caveFloor = new THREE.Mesh(
     new THREE.PlaneGeometry(21, 54),
-    new THREE.MeshStandardMaterial({ color: '#45404b', roughness: 0.94, flatShading: true })
+    new THREE.MeshStandardMaterial({ color: '#45404b', roughness: 0.94, flatShading: true , polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 })
   );
   caveFloor.rotation.x = -Math.PI / 2;
-  caveFloor.position.set(0, 0.02, 24.5);
+  caveFloor.position.set(0, 0.16, 24.5);
   caveFloor.receiveShadow = true;
   caveGroup.add(caveFloor);
 
   // Ornate central woven runner carpet with golden border strips
   const runner = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 46), matCarpet);
   runner.rotation.x = -Math.PI / 2;
-  runner.position.set(0, 0.04, 24.0);
+  runner.position.set(0, 0.22, 24.0);
   caveGroup.add(runner);
   for (const side of [-1, 1]) {
     const border = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 46), matGold);

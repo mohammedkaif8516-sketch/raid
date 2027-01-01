@@ -1,3 +1,4 @@
+// @fix-zfight-blossom
 // @broodisle-phase12-overhaul
 import * as THREE from 'three';
 
@@ -78,7 +79,7 @@ export function createBlossomTerraces(preset) {
     roughness: 0.16,
     transparent: true,
     opacity: 0.88
-  });
+  , polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   const matLantern = new THREE.MeshStandardMaterial({
     color: '#ffeaa8',
     emissive: '#f5a942',
@@ -268,7 +269,7 @@ export function createBlossomTerraces(preset) {
     // Fallen sakura petal ring around the tree base
     const fallen = new THREE.Mesh(new THREE.CircleGeometry(2.35, 10), matSakuraFallen);
     fallen.rotation.x = -Math.PI / 2;
-    fallen.position.y = 0.05;
+    fallen.position.y = 0.18;
 
     sg.add(trunk, c1, c2, c3, fallen);
     group.add(sg);

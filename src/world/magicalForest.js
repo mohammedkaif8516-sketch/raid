@@ -1,3 +1,4 @@
+// @fix-zfight-forest
 // @broodisle-phase14-overhaul
 import * as THREE from 'three';
 import { getTerrainHeight } from './terrain.js';
@@ -99,7 +100,7 @@ export function createMagicalForest(preset, initialForestState = {}) {
     roughness: 0.16,
     transparent: true,
     opacity: 0.88
-  });
+  , polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   const matRuneGlow = new THREE.MeshStandardMaterial({
     color: '#b8f7ff',
     emissive: '#45c4d6',
@@ -167,12 +168,12 @@ export function createMagicalForest(preset, initialForestState = {}) {
     const bank = new THREE.Mesh(new THREE.PlaneGeometry(7.2, seg.len + 1), matMossDeep);
     bank.rotation.x = -Math.PI / 2;
     bank.rotation.z = seg.rot;
-    bank.position.set(seg.x, 0.03, seg.z);
+    bank.position.set(seg.x, 0.14, seg.z);
 
     const water = new THREE.Mesh(new THREE.PlaneGeometry(5.6, seg.len), matBrook);
     water.rotation.x = -Math.PI / 2;
     water.rotation.z = seg.rot;
-    water.position.set(seg.x, 0.06, seg.z);
+    water.position.set(seg.x, 0.20, seg.z);
     islandGroup.add(bank, water);
   }
 
@@ -249,7 +250,7 @@ export function createMagicalForest(preset, initialForestState = {}) {
   // Glowing floor sigil inside the Rune-Gate Glade
   const gladeSigil = new THREE.Mesh(new THREE.RingGeometry(2.8, 3.2, 20), matWispHalo);
   gladeSigil.rotation.x = -Math.PI / 2;
-  gladeSigil.position.set(0, 0.06, 6);
+  gladeSigil.position.set(0, 0.18, 6);
   gateGroup.add(gladeSigil);
   islandGroup.add(gateGroup);
 
@@ -421,7 +422,7 @@ export function createMagicalForest(preset, initialForestState = {}) {
     fg.position.set(x, y, z);
     const ring = new THREE.Mesh(new THREE.RingGeometry(2.0, 2.65, 22), matWispHalo);
     ring.rotation.x = -Math.PI / 2;
-    ring.position.y = 0.08;
+    ring.position.y = 0.18;
     fg.add(ring);
 
     for (let i = 0; i < 8; i++) {

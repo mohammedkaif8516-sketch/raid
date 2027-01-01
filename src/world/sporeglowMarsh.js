@@ -1,3 +1,4 @@
+// @fix-zfight-marsh
 // @broodisle-phase12-overhaul
 import * as THREE from 'three';
 
@@ -73,7 +74,7 @@ export function createSporeglowMarsh(preset) {
     roughness: 0.18,
     transparent: true,
     opacity: 0.88
-  });
+  , polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   const matStem = new THREE.MeshStandardMaterial({ color: '#e6def0', roughness: 0.86, flatShading: true });
   const matGills = new THREE.MeshStandardMaterial({
     color: '#a8f0e8',
@@ -143,11 +144,11 @@ export function createSporeglowMarsh(preset) {
   for (const [px, pz, rad] of [[-12, -10, 7.6], [14, 8, 8.2], [-10, 14, 6.5], [12, -13, 6.2]]) {
     const bank = new THREE.Mesh(new THREE.TorusGeometry(rad, 0.45, 5, 16), matMossDark);
     bank.rotation.x = Math.PI / 2;
-    bank.position.set(px, 0.04, pz);
+    bank.position.set(px, 0.18, pz);
 
     const pool = new THREE.Mesh(new THREE.CircleGeometry(rad, 16), matPool);
     pool.rotation.x = -Math.PI / 2;
-    pool.position.set(px, 0.06, pz);
+    pool.position.set(px, 0.18, pz);
     group.add(bank, pool);
 
     // Lily pads + blooming pink lotus flowers
@@ -156,7 +157,7 @@ export function createSporeglowMarsh(preset) {
       const lx = px + Math.cos(a) * (rad * 0.48);
       const lz = pz + Math.sin(a) * (rad * 0.48);
       const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 0.95, 0.08, 10), matLily);
-      pad.position.set(lx, 0.09, lz);
+      pad.position.set(lx, 0.18, lz);
       group.add(pad);
       if (i % 2 === 0) {
         const lotus = new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 0), matLotus);
@@ -170,7 +171,7 @@ export function createSporeglowMarsh(preset) {
   // Mossy stepping stones leading into the central garden clearing
   for (let i = 0; i < 4; i++) {
     const st = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.95, 0.14, 7), matStoneLight);
-    st.position.set(0, 0.07, 7.6 + i * 2.1);
+    st.position.set(0, 0.18, 7.6 + i * 2.1);
     st.rotation.y = i * 0.7;
     group.add(st);
   }
@@ -287,7 +288,7 @@ export function createSporeglowMarsh(preset) {
 
   for (const p of PLOT_OFFSETS) {
     const pg = new THREE.Group();
-    pg.position.set(p.dx, 0.06, p.dz);
+    pg.position.set(p.dx, 0.18, p.dz);
 
     const frame = new THREE.Mesh(new THREE.BoxGeometry(2.7, 0.28, 2.3), matWood);
     frame.position.y = 0.14;
