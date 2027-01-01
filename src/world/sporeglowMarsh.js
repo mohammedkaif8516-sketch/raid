@@ -134,7 +134,7 @@ export function createSporeglowMarsh(preset) {
   // 1. MARSH PLATEAU, POOLS, LOTUS LILY PADS & STEPPING STONES
   // =========================================================================
   const marshBase = new THREE.Mesh(new THREE.CylinderGeometry(33, 40, 4.4, 20), matMoss);
-  marshBase.position.y = -2.2;
+  marshBase.position.y = -2.45;
   marshBase.receiveShadow = true;
   const marshRim = new THREE.Mesh(new THREE.CylinderGeometry(36, 42, 2.2, 18), matMossDark);
   marshRim.position.y = -3.6;

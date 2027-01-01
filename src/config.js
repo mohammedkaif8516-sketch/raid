@@ -67,7 +67,7 @@ export const GRAPHICS_PRESETS = {
 
 export const WORLD = {
   islandRadius: 136,
-  playableRadius: 146,
+  playableRadius: 245,
   waterLevel: -0.45,
   dayLengthSeconds: 300,
   startTimeOfDay: 0.34, // Warm golden morning/midday

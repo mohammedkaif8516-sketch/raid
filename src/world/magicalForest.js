@@ -150,7 +150,7 @@ export function createMagicalForest(preset, initialForestState = {}) {
   // 1. MASSIVE 68m FOREST ISLAND PLATEAU & WHISPERING BROOK
   // =========================================================================
   const baseTop = new THREE.Mesh(new THREE.CylinderGeometry(62, 70, 5.2, 24), matMoss);
-  baseTop.position.y = -2.6;
+  baseTop.position.y = -2.85;
   baseTop.receiveShadow = true;
   const baseRim = new THREE.Mesh(new THREE.CylinderGeometry(67, 74, 3.0, 22), matMossDeep);
   baseRim.position.y = -4.3;

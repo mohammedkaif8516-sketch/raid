@@ -101,7 +101,7 @@ export function createBlossomTerraces(preset) {
   // 1. 3 STONE-WALLED SAKURA TERRACES, STAIRWAYS & STONE TORO LANTERNS
   // =========================================================================
   const tier1 = new THREE.Mesh(new THREE.CylinderGeometry(34, 41, 6.4, 20), matGrass);
-  tier1.position.y = -3.2;
+  tier1.position.y = -3.45;
   tier1.receiveShadow = true;
 
   const tier1Rim = new THREE.Mesh(new THREE.CylinderGeometry(37, 43, 3.2, 18), matCliff);
