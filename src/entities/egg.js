@@ -200,6 +200,10 @@ export class EggEntity {
   }
 
   update(dt, elapsed, player, nests, getNestWorldPos, nightFactor, audio, onHatchReady, nestSpeedMul = 1) {
+    if (this.record.location === 'breeding_nest' || this.record.location === 'egg_tree') {
+      this.group.visible = false;
+      return;
+    }
     if (this.hatchBurstTimer > 0) {
       this.hatchBurstTimer = Math.max(0, this.hatchBurstTimer - dt);
       for (const p of this.burstParticles) {

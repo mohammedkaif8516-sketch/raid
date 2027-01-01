@@ -4,6 +4,7 @@ import { COMBAT, DRAGON, WORLD } from '../config.js';
 import { ELEMENTS, getGrowthStage, TEMPERAMENTS } from '../data/dragons.js';
 import { getPaletteForGenes, HORN_STYLES, SIZE_GENES, WING_STYLES } from '../data/genes.js';
 import { getSupportHeight } from '../world/terrain.js';
+import { getHibernationNestById } from '../world/slumberRegion.js';
 
 export class DragonEntity {
   constructor(record, shadowsEnabled, followIndex = 0) {
@@ -310,6 +311,33 @@ export class DragonEntity {
     }
 
     this._attachAccessory();
+    this._attachZzzSprites();
+  }
+
+  _attachZzzSprites() {
+    this.zzzSprites = [];
+    const canvas = document.createElement('canvas');
+    canvas.width = 64;
+    canvas.height = 64;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.font = 'bold 46px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.strokeStyle = '#2d2238';
+      ctx.lineWidth = 7;
+      ctx.strokeText('Z', 32, 34);
+      ctx.fillStyle = '#fff5b8';
+      ctx.fillText('Z', 32, 34);
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    for (let i = 0; i < 3; i++) {
+      const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, opacity: 0.9, depthWrite: false });
+      const sp = new THREE.Sprite(mat);
+      sp.visible = false;
+      this.group.add(sp);
+      this.zzzSprites.push({ sprite: sp, phase: i / 3 });
+    }
   }
 
   _attachAccessory() {
@@ -612,6 +640,38 @@ export class DragonEntity {
     if (this.abilityCooldown > 0) this.abilityCooldown = Math.max(0, this.abilityCooldown - dt);
     if (this.autoAttackCooldown > 0) this.autoAttackCooldown = Math.max(0, this.autoAttackCooldown - dt);
     if (this.isMounted) return;
+    if (this.record.hibernatingNestId) {
+      const nest = getHibernationNestById(this.record.hibernatingNestId);
+      if (nest) {
+        this.pos.set(nest.worldPos.x, nest.worldPos.y, nest.worldPos.z);
+        this.group.position.copy(this.pos);
+        const breath = 1 + Math.sin(elapsed * 1.4) * 0.035;
+        this.bodyPivot.position.y = 0.28;
+        this.bodyPivot.scale.set(1.04, 0.88 * breath, 1.04);
+        if (this.wingLeft) this.wingLeft.rotation.z = -0.55;
+        if (this.wingRight) this.wingRight.rotation.z = 0.55;
+        if (this.headPivot) this.headPivot.rotation.x = 0.35 + Math.sin(elapsed * 1.4) * 0.04;
+      }
+      if (this.zzzSprites) {
+        for (const z of this.zzzSprites) {
+          const t = (elapsed * 0.42 + z.phase) % 1;
+          z.sprite.visible = true;
+          z.sprite.position.set(
+            Math.sin(t * Math.PI * 2 + z.phase * 5) * 0.25,
+            1.45 + t * 1.65,
+            0.2
+          );
+          const sc = 0.28 + t * 0.38;
+          z.sprite.scale.set(sc, sc, 1);
+          z.sprite.material.opacity = Math.sin(t * Math.PI) * 0.95;
+        }
+      }
+      // Stats stay 100% constant while hibernating!
+      return;
+    } else if (this.zzzSprites) {
+      for (const z of this.zzzSprites) z.sprite.visible = false;
+      this.bodyPivot.scale.set(1, 1, 1);
+    }
 
     r.hunger = Math.max(10, r.hunger - (DRAGON.hungerDecayPerMin / 60) * dt);
     r.mood = Math.max(15, r.mood - (DRAGON.moodDecayPerMin / 60) * dt);

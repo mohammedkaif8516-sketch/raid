@@ -4,6 +4,7 @@ import { CAMERA, PLAYER, WORLD } from '../config.js';
 import { getSupportHeight, getTerrainHeight, getTerrainSlope } from '../world/terrain.js';
 import { getCaveCameraBounds } from '../world/starlightCave.js';
 import { getWaterfallCaveCameraBounds } from '../world/waterfallCave.js';
+import { getSlumberCaveCameraBounds } from '../world/slumberRegion.js';
 
 export class PlayerController {
   constructor(initialPos, initialYaw, shadowsEnabled) {
@@ -401,7 +402,8 @@ export class PlayerController {
 
     const caveBounds =
       getCaveCameraBounds(this.pos.x, this.pos.y, this.pos.z) ||
-      getWaterfallCaveCameraBounds(this.pos.x, this.pos.y, this.pos.z);
+      getWaterfallCaveCameraBounds(this.pos.x, this.pos.y, this.pos.z) ||
+      getSlumberCaveCameraBounds(this.pos.x, this.pos.y, this.pos.z);
     const effDist = caveBounds ? Math.min(this.camDistance, caveBounds.maxDistance) : this.camDistance;
     const effPitch = caveBounds ? Math.min(this.camPitch, caveBounds.maxPitch) : this.camPitch;
 

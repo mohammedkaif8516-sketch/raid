@@ -6,6 +6,7 @@ import { getTerrainHeight } from './terrain.js';
 import { createStarlightCave } from './starlightCave.js';
 import { createWaterfallCave } from './waterfallCave.js';
 import { createStarlightVillage } from './starlightVillage.js';
+import { createSlumberRegion, SLUMBER_ISLAND_CENTER } from './slumberRegion.js';
 
 export function createIslandLandmarks(preset, initialMonolithsLit = [false, false, false]) {
   const group = new THREE.Group();
@@ -17,8 +18,20 @@ export function createIslandLandmarks(preset, initialMonolithsLit = [false, fals
   const starlightCave = createStarlightCave(preset, initialMonolithsLit);
   const starlightVillage = createStarlightVillage(preset);
   const waterfallCave = createWaterfallCave(preset);
-  group.add(starlightCave.group, starlightVillage.group, waterfallCave.group);
-  colliders.push(...starlightCave.colliders, ...starlightVillage.colliders, ...waterfallCave.colliders);
+  const slumberRegion = createSlumberRegion(preset);
+
+  // Sculpted golden-autumn island plateau mesh beneath Slumbering Sanctuary
+  const slumberBaseMat = new THREE.MeshStandardMaterial({ color: '#c48d49', roughness: 0.92, flatShading: true });
+  const slumberRimMat = new THREE.MeshStandardMaterial({ color: '#5c5357', roughness: 0.94, flatShading: true });
+  const slumberTop = new THREE.Mesh(new THREE.CylinderGeometry(36, 44, 5.8, 18), slumberBaseMat);
+  slumberTop.position.set(SLUMBER_ISLAND_CENTER.x, 1.3, SLUMBER_ISLAND_CENTER.z);
+  slumberTop.receiveShadow = true;
+  const slumberCliff = new THREE.Mesh(new THREE.CylinderGeometry(42, 49, 3.6, 16), slumberRimMat);
+  slumberCliff.position.set(SLUMBER_ISLAND_CENTER.x, -1.6, SLUMBER_ISLAND_CENTER.z);
+  disposables.push(slumberBaseMat, slumberRimMat);
+
+  group.add(starlightCave.group, starlightVillage.group, waterfallCave.group, slumberTop, slumberCliff, slumberRegion.group);
+  colliders.push(...starlightCave.colliders, ...starlightVillage.colliders, ...waterfallCave.colliders, ...slumberRegion.colliders);
 
   // Shared warm storybook materials (balanced, low-glare emissives)
   const matRock = new THREE.MeshStandardMaterial({ color: '#8c8a84', roughness: 0.94, flatShading: true });
@@ -662,6 +675,7 @@ export function createIslandLandmarks(preset, initialMonolithsLit = [false, fals
     starlightCave.update(elapsed, dt);
     starlightVillage.update(elapsed);
     waterfallCave.update(elapsed, dt);
+    slumberRegion.update(elapsed);
 
     for (const rip of wfRipples) {
       const t = (elapsed * 0.48 + rip.userData.phase) % 1;
@@ -750,8 +764,9 @@ export function createIslandLandmarks(preset, initialMonolithsLit = [false, fals
     starlightCave.dispose();
     starlightVillage.dispose();
     waterfallCave.dispose();
+    slumberRegion.dispose();
     for (const d of disposables) d.dispose();
   }
 
-  return { group, colliders, starlightCave, starlightVillage, waterfallCave, update, dispose };
+  return { group, colliders, starlightCave, starlightVillage, waterfallCave, slumberRegion, update, dispose };
 }

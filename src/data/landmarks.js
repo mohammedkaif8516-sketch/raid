@@ -3,6 +3,15 @@ import { normalizeGenes } from './genes.js';
 
 export const LANDMARKS = [
   {
+    id: 'slumber_sanctuary',
+    name: 'Slumbering Sanctuary',
+    icon: '🍂',
+    x: 126,
+    z: 42,
+    radius: 38,
+    desc: 'A golden-autumn eastern isle housing the Great Hibernation Cavern (12 elemental dragon nests).'
+  },
+  {
     id: 'home_village',
     name: 'Home Village',
     x: 0,

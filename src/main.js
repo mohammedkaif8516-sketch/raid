@@ -19,6 +19,7 @@ import { maybeSpawnDailyWildEgg, spawnCaveSanctuaryEgg } from './systems/wildEgg
 import { DRAGON_ACCESSORIES, ELEMENTAL_BEACONS, TRADING_OFFERS, VILLAGE_UPGRADES } from './data/quests.js';
 import { ensureStoryState, evaluateProgression, hasUpgrade } from './systems/progression.js';
 import { createStoryWorld } from './world/storyWorld.js';
+import { createEggTreeWorld, MAX_TREE_EGGS } from './world/eggTree.js';
 import { PlayerController } from './entities/player.js';
 import { EggEntity, isWildEggLocation } from './entities/egg.js';
 import { DragonEntity } from './entities/dragon.js';
@@ -51,6 +52,7 @@ let village = null;
 let landmarksWorld = null;
 let worldInteractables = null;
 let storyWorld = null;
+let eggTreeWorld = null;
 let trainingRingTimer = 10;
 let progressionCheckTimer = 1.2;
 let player = null;
@@ -129,6 +131,7 @@ function refreshColliders() {
     ...(landmarksWorld?.colliders || []),
     ...(worldInteractables?.colliders || []),
     ...(storyWorld?.colliders || []),
+    ...(eggTreeWorld?.colliders || []),
     ...(defensesFx?.colliders || [])
   ];
 }
@@ -175,6 +178,10 @@ function applyGraphicsAndBuildWorld(presetId) {
     scene.remove(storyWorld.group);
     storyWorld.dispose();
   }
+  if (eggTreeWorld) {
+    scene.remove(eggTreeWorld.group);
+    eggTreeWorld.dispose();
+  }
   if (village) {
     scene.remove(village.group);
     village.dispose?.();
@@ -192,10 +199,12 @@ function applyGraphicsAndBuildWorld(presetId) {
   worldInteractables = createWorldInteractables(preset);
   ensureStoryState(s);
   storyWorld = createStoryWorld(preset, s.world.story, s.world.upgrades);
+  eggTreeWorld = createEggTreeWorld(preset);
+  eggTreeWorld.syncEggs(s.eggs);
   defensesFx = new DefenseAndFxManager(scene, preset.shadowsEnabled);
   defensesFx.syncDefenses(s.world.defenses);
   invasionManager = new InvasionManager(scene, preset.shadowsEnabled);
-  scene.add(terrain.group, environment.group, village.group, landmarksWorld.group, worldInteractables.group, storyWorld.group);
+  scene.add(terrain.group, environment.group, village.group, landmarksWorld.group, worldInteractables.group, storyWorld.group, eggTreeWorld.group);
 
   refreshColliders();
 
@@ -427,7 +436,10 @@ function handleBreedPair(parentAId, parentBId, nestId) {
     return;
   }
 
+  res.egg.location = 'breeding_nest';
+  res.egg.autoHatch = false;
   s.eggs.push(res.egg);
+  eggTreeWorld?.syncEggs(s.eggs);
   s.stats.dragonsBred = (s.stats.dragonsBred || 0) + 1;
   if (s.tutorialStep <= 4) s.tutorialStep = 5;
 
@@ -709,6 +721,83 @@ function handleWorldInteraction(node, owner) {
     return;
   }
 
+  if (node.type === 'breeding_nest') {
+    const bredEgg = s.eggs.find((e) => !e.hatched && e.location === 'breeding_nest');
+    audio.playUiClick();
+    if (!bredEgg) {
+      hud.showToast('The Purple Breeding Nest is empty. Breed a pair at the Brood Sanctuary!');
+      return;
+    }
+    hud.toggleEggInspect(true);
+    return;
+  }
+
+  if (node.type === 'egg_tree') {
+    audio.playUiClick();
+    hud.toggleEggTree(true);
+    return;
+  }
+
+  if (node.type === 'hibernation_nest') {
+    const occupant = s.dragons.find((d) => d.hibernatingNestId === node.nestId);
+    if (occupant) {
+      occupant.hibernatingNestId = null;
+      occupant.resting = false;
+      occupant.order = 'Follow';
+      if (!s.activeDragonId) s.activeDragonId = occupant.id;
+      audio.playUiClick();
+      store.save();
+      hud.showToast(`☀️ Woke ${occupant.name} from hibernation! They are following you again.`);
+      renderAllHud();
+      return;
+    }
+
+    const totalHibernating = s.dragons.filter((d) => Boolean(d.hibernatingNestId)).length;
+    if (totalHibernating >= 12) {
+      hud.showToast('The Great Hibernation Cavern is at full capacity (12/12 dragons).');
+      return;
+    }
+
+    // Prefer active dragon if it matches, otherwise any nearby following dragon of the matching element
+    let candidate = s.dragons.find(
+      (d) =>
+        d.id === s.activeDragonId &&
+        !d.hibernatingNestId &&
+        d.element === node.element
+    );
+    if (!candidate) {
+      candidate = s.dragons.find((d) => {
+        if (d.hibernatingNestId || d.element !== node.element) return false;
+        const ent = dragonEntities.get(d.id);
+        return ent && ent.pos.distanceTo(player.pos) < 16;
+      });
+    }
+
+    if (!candidate) {
+      audio.playUiClick();
+      hud.showToast(`${node.nestName} only fits a ${node.element.toUpperCase()} dragon! Bring a ${node.element} dragon following you here.`);
+      return;
+    }
+
+    if (flightController?.active && flightController.dragonEntity?.record?.id === candidate.id) {
+      hud.showToast(`Dismount ${candidate.name} (R) first so they can curl up in the nest.`);
+      return;
+    }
+
+    candidate.hibernatingNestId = node.nestId;
+    candidate.resting = true;
+    candidate.order = 'Stay';
+    if (s.activeDragonId === candidate.id) {
+      const nextAwake = s.dragons.find((d) => !d.hibernatingNestId);
+      s.activeDragonId = nextAwake ? nextAwake.id : null;
+    }
+    audio.playDiscovery();
+    store.save();
+    hud.showToast(`💤 ${candidate.name} entered hibernation in ${node.nestName}! All stats are now frozen.`);
+    renderAllHud();
+    return;
+  }
+
   if (node.type === 'grotto_trade') {
     if (!store.consumeItem('sunberry', 2)) {
       hud.showToast('Tidewater Market needs 2 Sunberries for this trade!');
@@ -971,7 +1060,9 @@ function findNearestContextAction() {
     { owner: landmarksWorld?.starlightCave, list: landmarksWorld?.starlightCave?.interactables || [] },
     { owner: landmarksWorld?.starlightVillage, list: landmarksWorld?.starlightVillage?.interactables || [] },
     { owner: landmarksWorld?.waterfallCave, list: landmarksWorld?.waterfallCave?.interactables || [] },
-    { owner: storyWorld, list: storyWorld?.interactables || [] }
+    { owner: landmarksWorld?.slumberRegion, list: landmarksWorld?.slumberRegion?.interactables || [] },
+    { owner: storyWorld, list: storyWorld?.interactables || [] },
+    { owner: eggTreeWorld, list: eggTreeWorld?.interactables || [] }
   ];
   let closestNode = null;
   let closestOwner = null;
@@ -1152,6 +1243,32 @@ const hud = new HudManager(uiRoot, {
         ? 'Flight ↑/↓ Arrows set to Climb / Dive!'
         : 'Flight ↑/↓ Arrows set to Forward / Slow Throttle.'
     );
+    renderAllHud();
+  },
+  onHatchStoredEgg: (eggId) => {
+    const s = store.get();
+    const egg = s.eggs.find((e) => e.id === eggId && !e.hatched);
+    if (!egg) return;
+    handleHatch(egg);
+    eggTreeWorld?.syncEggs(s.eggs);
+    store.save();
+    renderAllHud();
+  },
+  onStoreBredEggToTree: (eggId) => {
+    const s = store.get();
+    const egg = s.eggs.find((e) => e.id === eggId && !e.hatched);
+    if (!egg) return;
+    const treeCount = s.eggs.filter((e) => !e.hatched && e.location === 'egg_tree').length;
+    if (treeCount >= MAX_TREE_EGGS) {
+      hud.showToast(`Egg Cradle Tree is full (${MAX_TREE_EGGS}/${MAX_TREE_EGGS})!`);
+      return;
+    }
+    egg.location = 'egg_tree';
+    egg.nestId = null;
+    audio.playPickup();
+    eggTreeWorld?.syncEggs(s.eggs);
+    store.save();
+    hud.showToast(`🌳 Stored Mystery Egg on the Egg Cradle Tree (${treeCount + 1}/${MAX_TREE_EGGS})!`);
     renderAllHud();
   },
   onBuyUpgrade: (upId) => {
@@ -1389,6 +1506,7 @@ function animate(now) {
   audio.setWeatherAmbience(s.world.weather === 'drizzle' ? 1 : 0, wfProx, flightController?.active);
 
   storyWorld?.update(elapsed, dt, camera, player.pos);
+  eggTreeWorld?.update(elapsed);
 
   // Passive Training Ring XP for Guard dragons
   if (hasUpgrade(s, 'training_ring')) {

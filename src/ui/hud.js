@@ -12,6 +12,7 @@ import {
   VILLAGE_UPGRADES
 } from '../data/quests.js';
 import { getActiveChapter, getCodexSummary, getNextOpenContract, hasUpgrade } from '../systems/progression.js';
+import { MAX_TREE_EGGS } from '../world/eggTree.js';
 import { COLOR_PALETTES, HORN_STYLES, RARE_MUTATIONS, WING_STYLES } from '../data/genes.js';
 import { FLOATING_PLATFORMS, LANDMARKS, WEATHER_TYPES } from '../data/landmarks.js';
 import { DIFFICULTIES, RAIDER_COVE_CAMP } from '../data/raids.js';
@@ -55,6 +56,8 @@ export class HudManager {
     this.codexTab = 'story';
     this.npcOpen = false;
     this.activeNpcId = null;
+    this.eggInspectOpen = false;
+    this.eggTreeOpen = false;
     this._lastCodexKey = '';
     this.sanctuaryTab = 'breed';
     this.parentAId = null;
@@ -301,6 +304,27 @@ export class HudManager {
         </div>
       </div>
 
+      <div class="modal-backdrop hud-interactive hidden" id="egg-inspect-modal">
+        <div class="modal-card">
+          <div class="modal-header-row">
+            <h3 class="modal-title" style="margin:0;">🔮 Mystery Bred Egg</h3>
+            <button class="icon-btn" id="btn-close-egg-inspect" style="min-height:34px; padding:4px 12px;">Close</button>
+          </div>
+          <div id="egg-inspect-body"></div>
+        </div>
+      </div>
+
+      <div class="modal-backdrop hud-interactive hidden" id="egg-tree-modal">
+        <div class="modal-card modal-wide">
+          <div class="modal-header-row">
+            <h3 class="modal-title" style="margin:0;">🌳 Egg Cradle Tree</h3>
+            <span class="pause-pill">⏸ Paused</span>
+            <button class="icon-btn" id="btn-close-egg-tree" style="min-height:34px; padding:4px 12px;">Close</button>
+          </div>
+          <div id="egg-tree-body"></div>
+        </div>
+      </div>
+
       <div class="modal-backdrop hud-interactive hidden" id="npc-modal">
         <div class="modal-card">
           <div class="modal-header-row">
@@ -353,6 +377,10 @@ export class HudManager {
     this.elDefenseBody = this.root.querySelector('#defense-body');
     this.elCodexModal = this.root.querySelector('#codex-modal');
     this.elCodexBody = this.root.querySelector('#codex-body');
+    this.elEggInspectModal = this.root.querySelector('#egg-inspect-modal');
+    this.elEggInspectBody = this.root.querySelector('#egg-inspect-body');
+    this.elEggTreeModal = this.root.querySelector('#egg-tree-modal');
+    this.elEggTreeBody = this.root.querySelector('#egg-tree-body');
     this.elNpcModal = this.root.querySelector('#npc-modal');
     this.elNpcTitle = this.root.querySelector('#npc-modal-title');
     this.elNpcBody = this.root.querySelector('#npc-modal-body');
@@ -400,6 +428,14 @@ export class HudManager {
         this._lastCodexKey = '';
         this.cb.onRequestRender();
       });
+    });
+    this.root.querySelector('#btn-close-egg-inspect').addEventListener('click', () => this.toggleEggInspect(false));
+    this.elEggInspectModal.addEventListener('click', (e) => {
+      if (e.target === this.elEggInspectModal) this.toggleEggInspect(false);
+    });
+    this.root.querySelector('#btn-close-egg-tree').addEventListener('click', () => this.toggleEggTree(false));
+    this.elEggTreeModal.addEventListener('click', (e) => {
+      if (e.target === this.elEggTreeModal) this.toggleEggTree(false);
     });
     this.root.querySelector('#btn-close-npc').addEventListener('click', () => this.toggleNpc(false));
     this.elNpcModal.addEventListener('click', (e) => {
@@ -629,7 +665,7 @@ export class HudManager {
   }
 
   isAnyModalOpen() {
-    return this.mobileGateActive || this.settingsOpen || this.sanctuaryOpen || this.mapOpen || this.defenseOpen || this.codexOpen || this.npcOpen;
+    return this.mobileGateActive || this.settingsOpen || this.sanctuaryOpen || this.mapOpen || this.defenseOpen || this.codexOpen || this.npcOpen || this.eggInspectOpen || this.eggTreeOpen;
   }
 
   closeAllModals() {
@@ -639,12 +675,30 @@ export class HudManager {
     this.defenseOpen = false;
     this.codexOpen = false;
     this.npcOpen = false;
+    this.eggInspectOpen = false;
+    this.eggTreeOpen = false;
     this.elSettings.classList.add('hidden');
     this.elSanctuary.classList.add('hidden');
     this.elMapModal.classList.add('hidden');
     this.elDefenseModal.classList.add('hidden');
     this.elCodexModal.classList.add('hidden');
     this.elNpcModal.classList.add('hidden');
+    this.elEggInspectModal.classList.add('hidden');
+    this.elEggTreeModal.classList.add('hidden');
+  }
+
+  toggleEggInspect(open) {
+    if (open) this.closeAllModals();
+    this.eggInspectOpen = open;
+    this.elEggInspectModal.classList.toggle('hidden', !open);
+    if (open) this.cb.onRequestRender();
+  }
+
+  toggleEggTree(open) {
+    if (open) this.closeAllModals();
+    this.eggTreeOpen = open;
+    this.elEggTreeModal.classList.toggle('hidden', !open);
+    if (open) this.cb.onRequestRender();
   }
 
   toggleCodex(open, tab = null) {
@@ -1140,6 +1194,98 @@ export class HudManager {
     if (this.defenseOpen) this._renderDefenseModal(state, raidInfo);
     if (this.codexOpen) this._renderCodexModal(state);
     if (this.npcOpen) this._renderNpcModal(state);
+    if (this.eggInspectOpen) this._renderEggInspectModal(state);
+    if (this.eggTreeOpen) this._renderEggTreeModal(state);
+  }
+
+  _renderEggInspectModal(state) {
+    const egg = (state.eggs || []).find((e) => !e.hatched && e.location === 'breeding_nest');
+    const treeCount = (state.eggs || []).filter((e) => !e.hatched && e.location === 'egg_tree').length;
+
+    if (!egg) {
+      this.elEggInspectBody.innerHTML = `<div class="empty-note">The Purple Breeding Nest is empty. Breed a pair at the Brood Sanctuary!</div>`;
+      return;
+    }
+
+    const elem = ELEMENTS[egg.element] || ELEMENTS.fire;
+    const g = egg.genes || {};
+    const traits = [
+      g.colorName || g.palette || '',
+      g.wingStyle ? `Wings: ${g.wingStyle}` : '',
+      g.hornStyle ? `Horns: ${g.hornStyle}` : '',
+      g.mutation ? `✨ Mutation: ${g.mutation}` : ''
+    ].filter(Boolean);
+
+    const treeFull = treeCount >= MAX_TREE_EGGS;
+
+    this.elEggInspectBody.innerHTML = `
+      <div class="preview-card" style="margin-bottom:10px;">
+        <div style="font-size:15px; font-weight:800; margin-bottom:4px;">
+          ${elem.icon || '🥚'} ${elem.name} Dragon Egg · Gen ${egg.generation || 2}
+        </div>
+        <div class="tree-sub" style="margin-bottom:6px;">
+          You sense a <strong>${elem.name}</strong> dragon resting inside this purple-aura egg.
+        </div>
+        <div class="chip-wrap">
+          ${traits.map((t) => `<span class="trait-chip">${t}</span>`).join('')}
+        </div>
+      </div>
+      <div class="action-grid">
+        <button class="action-btn primary" id="btn-inspect-hatch">🐣 Hatch Now</button>
+        <button class="action-btn" id="btn-inspect-store" ${treeFull ? 'disabled' : ''}>
+          🌳 Store on Tree (${treeCount}/${MAX_TREE_EGGS})
+        </button>
+      </div>
+      ${treeFull ? '<div class="warn-box" style="margin-top:8px;">Egg Cradle Tree is full (8/8). Hatch a stored egg first!</div>' : ''}
+    `;
+
+    this.elEggInspectBody.querySelector('#btn-inspect-hatch')?.addEventListener('click', () => {
+      this.toggleEggInspect(false);
+      this.cb.onHatchStoredEgg?.(egg.id);
+    });
+    this.elEggInspectBody.querySelector('#btn-inspect-store')?.addEventListener('click', () => {
+      this.toggleEggInspect(false);
+      this.cb.onStoreBredEggToTree?.(egg.id);
+    });
+  }
+
+  _renderEggTreeModal(state) {
+    const treeEggs = (state.eggs || []).filter((e) => !e.hatched && e.location === 'egg_tree');
+    if (treeEggs.length === 0) {
+      this.elEggTreeBody.innerHTML = `
+        <div class="empty-note">
+          The Egg Cradle Tree has <strong>0 / ${MAX_TREE_EGGS}</strong> eggs stored.<br/>
+          Inspect a Mystery Bred Egg in the Purple Breeding Nest to store it on these branches!
+        </div>
+      `;
+      return;
+    }
+
+    const rows = treeEggs.map((egg, idx) => {
+      const elem = ELEMENTS[egg.element] || ELEMENTS.fire;
+      const g = egg.genes || {};
+      const mut = g.mutation ? ` · ✨ ${g.mutation}` : '';
+      return `<div class="nest-row" style="margin-bottom:7px;">
+        <div>
+          <strong>Branch ${idx + 1}: ${elem.icon || '🥚'} ${elem.name} Egg</strong>
+          <span class="stage-pill">Gen ${egg.generation || 2}</span>
+          <div class="tree-sub">${g.wingStyle || 'Standard'} wings · ${g.hornStyle || 'Classic'} horns${mut}</div>
+        </div>
+        <button class="action-btn primary" data-hatch-tree-egg="${egg.id}">🐣 Hatch</button>
+      </div>`;
+    }).join('');
+
+    this.elEggTreeBody.innerHTML = `
+      <div class="setting-label">Stored Eggs (${treeEggs.length} / ${MAX_TREE_EGGS})</div>
+      ${rows}
+    `;
+
+    this.elEggTreeBody.querySelectorAll('[data-hatch-tree-egg]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.toggleEggTree(false);
+        this.cb.onHatchStoredEgg?.(btn.dataset.hatchTreeEgg);
+      });
+    });
   }
 
   _renderNpcModal(state) {
@@ -1548,7 +1694,7 @@ export class HudManager {
 
       const occupiedNests = new Set(state.eggs.filter((e) => !e.hatched && e.location === 'nest').map((e) => e.nestId));
       const freeNest = state.world.nests.find((n) => !occupiedNests.has(n.id));
-      const atDragonCap = dragons.length + state.eggs.filter((e) => !e.hatched && (e.location === 'nest' || e.location === 'carried')).length >= LIMITS.maxDragons;
+      const atDragonCap = dragons.filter((d) => !d.hibernatingNestId).length + state.eggs.filter((e) => !e.hatched && (e.location === 'nest' || e.location === 'carried')).length >= LIMITS.maxDragons;
 
       const makeOptions = (selectedId) =>
         dragons

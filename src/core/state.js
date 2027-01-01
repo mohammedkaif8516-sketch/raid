@@ -213,6 +213,7 @@ class StateStore {
         if (typeof d.maxHp !== 'number') d.maxHp = 100;
         if (typeof d.injured !== 'boolean') d.injured = false;
         if (!d.accessory) d.accessory = 'none';
+        if (typeof d.hibernatingNestId === 'undefined') d.hibernatingNestId = null;
       }
 
       ensureStoryState(merged);

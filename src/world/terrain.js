@@ -100,6 +100,21 @@ export function getTerrainHeight(x, z) {
   const pondDist = Math.hypot(x - WORLD.pondCenter.x, z - WORLD.pondCenter.z);
   h = THREE.MathUtils.lerp(h, -1.35, 1 - smoothstep(WORLD.pondRadius * 0.45, WORLD.pondRadius * 1.15, pondDist));
 
+  // Raise Slumbering Sanctuary island plateau (x: 148, z: 42, r: 42) & flat 52m cavern floor
+  const sdx = x - 148;
+  const sdz = z - 42;
+  const sDist = Math.hypot(sdx, sdz);
+  if (sDist < 46) {
+    const t = Math.max(0, Math.min(1, (46 - sDist) / 14));
+    const smooth = t * t * (3 - 2 * t);
+    const islandH = 4.2 + Math.sin(x * 0.08) * Math.cos(z * 0.08) * 0.45;
+    h = Math.max(h, -1.5 + (islandH + 1.5) * smooth);
+  }
+  if (x >= 134 && x <= 194 && z >= 28 && z <= 56) {
+    const blend = Math.min(1, Math.max(0, (x - 134) / 3.0));
+    h = h * (1 - blend) + 4.22 * blend;
+  }
+
   // Carve flat floor for Cascade Grotto / Tidewater Village floor behind Cascade Waterfalls
   if (x <= -73.0 && x >= -99.5 && z >= 14.0 && z <= 34.0) {
     const blendX = Math.min(1, Math.max(0, (-73.0 - x) / 2.2));
